@@ -30,5 +30,13 @@ jobs:
             echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets first."
             exit 1
           fi
-          npx --yes wrangler@4 pages project create "$PROJECT" --production-branch=main || true
+          page="$(find . -path ./.git -prune -o -path '*/site/index.html' -print | head -1)"
+          if [ -z "$page" ]; then
+            echo "::error::No site/index.html in the repository. Upload the site and functions folders from the package."
+            exit 1
+          fi
+          base="$(dirname "$(dirname "$page")")"
+          echo "Publishing from: $base"
+          cd "$base"
+          npx --yes wrangler@4 pages project create "$PROJECT" --production-branch=main >/dev/null 2>&1 || true
           npx --yes wrangler@4 pages deploy site --project-name="$PROJECT" --branch=main --commit-dirty=true
