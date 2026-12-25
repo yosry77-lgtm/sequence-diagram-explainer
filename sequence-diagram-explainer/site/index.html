@@ -1,0 +1,1295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sequence Diagram Explainer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clinical, exact, a patient architect explaining a drawing one line at a time
+   IDEA: an architect's construction drawing read step by step, with a yellow marker on the line being read
+   PICTURE: the swimlane drawing itself, live, with the current message drawn large between its lanes
+   COLOUR and TYPE: white, black, concrete planes, safety yellow on the current arrow only; Hanken Grotesk + JetBrains Mono for paths
+   LAYOUT: modest title, drawing across the top, then step reading on the left and the full index on the right */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#1a1a19);--ink:light-dark(#141414,#ecebe6);--mute:light-dark(#5d5d59,#a3a29c);--plane:light-dark(#d8d8d4,#2c2c2a);--plane2:light-dark(#efefec,#232321);--line:light-dark(#bdbdb8,#454542);--hi:#ffe600;--hiInk:#141414;--err:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:600;line-height:1.1;margin:0;text-wrap:balance}
+code,.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.86em;overflow-wrap:anywhere}
+button,select,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border:1px solid var(--ink);background:var(--bg);cursor:pointer;border-radius:2px}
+button:hover{background:var(--plane2)}button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--hi);outline-offset:2px}
+button.pri{background:var(--ink);color:var(--bg)}button.pri:hover{opacity:.88}
+button[disabled]{opacity:.45;cursor:default}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:end;justify-content:space-between;padding-bottom:14px}
+.top h1{font-size:clamp(26px,3.4vw,38px)}
+.top p{margin:6px 0 0;color:var(--mute);max-width:60ch}
+.lib{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.lib select{min-height:44px;padding:0 12px;border:1px solid var(--line);background:var(--bg);max-width:320px;border-radius:2px}
+</style>
+<header class="band wrap top" style="padding-bottom:10px">
+  <div>
+    <h1>Sequence diagram, read one step at a time</h1>
+    <p>Upload a diagram and each message is pulled out, put in order and explained: who sends it, what it carries and why it is needed.</p>
+  </div>
+  <div class="lib">
+    <label for="pick" class="mute" style="font-size:14px;color:var(--mute)">Diagram</label>
+    <select id="pick"></select>
+    <button id="newBtn" class="pri">+ Add a diagram</button>
+  </div>
+</header>
+<style>
+.views{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto}
+.views a{flex:none;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;color:var(--mute);text-decoration:none;font-weight:600;border-bottom:3px solid transparent;margin-bottom:-1px}
+.views a[aria-current=page]{color:var(--ink);border-bottom-color:var(--ink)}
+.views a:hover{color:var(--ink)}
+.views .cnt{font-family:"JetBrains Mono",monospace;font-size:12px;font-weight:500;padding:0 6px;border:1px solid var(--line)}
+.views .cnt.bad{background:var(--err);border-color:var(--err);color:#fff}
+</style>
+<nav class="wrap views" style="padding-inline:max(4vw,16px)" aria-label="Views">
+  <a href="#steps" data-v="steps">Step by step</a>
+  <a href="#spec-check" data-v="spec-check">Spec check <span class="cnt" id="cntCheck"></span></a>
+  <a href="#build-list" data-v="build-list">Build list <span class="cnt" id="cntBuild"></span></a>
+</nav>
+
+<style>
+.drawing{background:var(--plane2);border-block:1px solid var(--line)}
+.dhead{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;justify-content:space-between;margin-bottom:10px}
+.stagechips{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scroll-snap-type:x mandatory}
+.chip{flex:none;min-height:36px;padding:0 12px;border:1px solid var(--line);background:var(--bg);font-size:14px;scroll-snap-align:start}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.fig{position:relative;background:var(--bg);border:1px solid var(--line)}
+#scroller{position:relative;overflow:auto;height:clamp(380px,62vh,620px);overscroll-behavior:contain}
+#hdr{position:sticky;top:0;display:block;z-index:2}
+#body{display:block}
+.msg,.act,.stg{cursor:pointer;outline:none}
+.msg:hover .hit{fill:var(--plane2);fill-opacity:1}
+.msg.on:hover .hit{fill:#ffe600;fill-opacity:.5}
+.msg:focus-visible .hit,.act:focus-visible rect{stroke:#ffe600;stroke-width:3}
+.act:hover rect{stroke:var(--ink);stroke-width:2}
+#pop{position:absolute;z-index:5;background:var(--bg);border:1px solid var(--ink);box-shadow:0 10px 30px rgb(0 0 0/.22);padding:12px 14px;font-size:14px;max-height:70%;overflow:auto}
+#pop .ph{display:flex;gap:8px;align-items:center}
+#pop .pk{font-size:12px;color:var(--mute);border:1px solid var(--line);padding:0 6px}
+#pop .px{margin-inline-start:auto;min-height:32px;min-width:32px;padding:0;border:0;font-size:20px;line-height:1}
+#pop .pt{font-weight:700;font-size:16px;margin:8px 0 2px;overflow-wrap:anywhere}
+#pop .pr{color:var(--mute);font-size:13px}
+#pop p{margin:8px 0 0}
+#pop .meth{font-family:"JetBrains Mono",monospace;font-size:12px;background:var(--ink);color:var(--bg);padding:1px 6px;margin-inline-end:6px}
+#pop .pcode{border:1px solid var(--line);margin-top:10px;background:var(--plane2)}
+#pop .pcode pre{margin:0;padding:8px 10px;max-height:180px;overflow:auto;font-size:12px}
+#pop .pcode code{white-space:pre;overflow-wrap:normal;font-size:12px}
+#pop .cbar .pcopy{min-height:28px;padding:0 8px;font-size:12px;border-color:var(--line)}
+#pop .pa{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#pop .pa button{min-height:36px;font-size:13px;padding:0 12px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mute);margin-top:8px}
+.legend i{display:inline-block;width:26px;border-top:2px solid var(--ink);vertical-align:middle;margin-inline-end:6px}
+.legend i.d{border-top-style:dashed}
+.nav{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.nav .pos{font-variant-numeric:tabular-nums;color:var(--mute);font-size:14px;margin-inline:auto 0}
+.lanes-t{display:flex;gap:6px;align-items:center;font-size:14px;color:var(--mute)}
+.lanes-t select{min-height:36px;border:1px solid var(--line);background:var(--bg);padding:0 8px}
+</style>
+<div id="vSteps">
+<section class="band drawing" aria-label="Diagram view">
+ <div class="wrap">
+  <div class="dhead">
+    <div class="stagechips" id="chips" role="tablist" aria-label="Stages"></div>
+    <div class="lanes-t"><label style="display:flex;gap:6px;align-items:center;margin-inline-end:10px"><input type="checkbox" id="marks" checked style="width:18px;height:18px;accent-color:var(--ink)"> Spec check marks</label><label for="laneMode">Show</label><select id="laneMode"><option value="all">Whole flow</option><option value="stage">This stage only</option></select></div>
+  </div>
+  <div class="fig" id="fig"><div id="scroller"><svg id="hdr" aria-label="Participants: click one for its role"></svg><svg id="body" aria-label="Messages: click one for details"></svg></div><div id="pop" role="dialog" aria-label="Step details" hidden></div></div>
+  <div class="legend"><span><i></i>Request</span><span><i class="d"></i>Response</span><span><b style="font-family:JetBrains Mono,monospace;color:var(--ink)">{ }</b> has a payload</span><span><span class="bdg" style="height:18px;min-width:18px">✓</span> <span class="bdg warn" style="height:18px;min-width:18px">!</span> spec check</span><span>Click any message or participant for details · ← → to step</span></div>
+  <div class="nav">
+    <button id="prev" aria-label="Previous step">← Previous</button>
+    <button id="next" class="pri" aria-label="Next step">Next →</button>
+    <span class="pos" id="pos"></span>
+  </div>
+ </div>
+</section>
+
+<style>
+.read{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+@media(max-width:900px){.read{grid-template-columns:minmax(0,1fr)}}
+.card .meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px;color:var(--mute)}
+.num{font-family:"JetBrains Mono",monospace;font-weight:500;background:var(--hi);color:var(--hiInk);padding:2px 8px}
+.tag{border:1px solid var(--line);padding:1px 8px;font-size:13px}
+.card h2{font-size:clamp(22px,2.6vw,30px);margin:10px 0 6px}
+.route{font-size:15px;color:var(--mute);margin-bottom:18px}
+.route b{color:var(--ink);font-weight:600}
+.blk h3{font-size:13px;color:var(--mute);font-weight:600;margin:20px 0 4px}
+.blk p{margin:0;max-width:68ch}
+.tip{margin-top:20px;padding:12px 14px;background:var(--plane2);border-inline-start:4px solid var(--ink)}
+.tip b{display:block;font-size:13px;margin-bottom:2px}
+.stagebox{margin-top:24px;padding-top:16px;border-top:1px solid var(--line);color:var(--mute);font-size:15px}
+.ask{margin-top:26px;border-top:1px solid var(--line);padding-top:16px}
+.ask form{display:flex;gap:8px;flex-wrap:wrap}
+.ask input{flex:1 1 220px;min-height:44px;padding:0 12px;border:1px solid var(--line);background:var(--bg);font-size:16px;border-radius:2px}
+.answer{white-space:pre-wrap;margin-top:12px;max-width:68ch}
+.answer:empty{display:none}
+.idx{border:1px solid var(--line);max-height:min(78vh,760px);overflow:auto;background:var(--bg)}
+.idx .sh{position:sticky;top:0;background:var(--plane);padding:8px 12px;font-size:13px;font-weight:600;z-index:1}
+.idx button{display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px;width:100%;text-align:start;border:0;border-bottom:1px solid var(--plane2);min-height:40px;padding:8px 12px;font-size:14px;background:transparent;border-radius:0}
+.idx button .n{font-family:"JetBrains Mono",monospace;color:var(--mute)}
+.idx button .w{color:var(--mute);font-size:12px;display:block}
+.idx button.on{background:var(--hi);color:var(--hiInk)}.idx button.on .n,.idx button.on .w{color:var(--hiInk)}
+.find{display:flex;gap:8px;margin-bottom:8px}
+.find input{flex:1;min-height:44px;padding:0 12px;border:1px solid var(--line);background:var(--bg);font-size:16px;border-radius:2px}
+.pay{margin-top:24px;border-top:1px solid var(--line);padding-top:14px}
+.pay h3{font-size:13px;color:var(--mute);font-weight:600;margin:0}
+.pay.none p{margin:6px 0 0;color:var(--mute);font-size:15px}
+.payhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px}
+.tag.warn{border-color:var(--ink);background:var(--hi);color:var(--hiInk)}
+.code{border:1px solid var(--line);margin-bottom:10px;background:var(--plane2)}
+.cbar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 4px 4px 12px;border-bottom:1px solid var(--line);font-size:13px;font-weight:600}
+.cbar .copy{min-height:32px;padding:0 10px;font-size:13px;border-color:var(--line)}
+.code pre{margin:0;padding:12px;overflow-x:auto;max-height:440px;font-size:13px;line-height:1.5}
+.code pre code{font-size:13px;overflow-wrap:normal;white-space:pre}
+.pnote{margin:4px 0 0;font-size:15px;max-width:68ch}
+.pfoot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:10px;font-size:13px;color:var(--mute)}
+.pairbtn{min-height:36px;font-size:14px}
+.spec{margin-top:24px;border-top:1px solid var(--line);padding-top:14px}
+.spec h3{font-size:13px;color:var(--mute);font-weight:600;margin:0}
+.sres{display:inline-flex;gap:8px;align-items:center;font-size:14px;font-weight:600}
+.swarn{margin:6px 0 0;max-width:68ch;color:var(--err);font-weight:500}
+.smute{margin:6px 0 0;color:var(--mute);font-size:15px}
+.pmark{font-family:"JetBrains Mono",monospace;font-size:11px;color:var(--mute);border:1px solid var(--line);padding:0 4px;margin-inline-start:4px}
+#idx button.on .pmark{color:var(--hiInk);border-color:var(--hiInk)}
+.sample-note{font-size:13px;color:var(--mute);margin-top:8px}
+</style>
+<main class="band wrap read">
+  <article class="card" id="card" aria-live="polite"></article>
+  <aside>
+    <div class="find"><input id="q" type="search" placeholder="Find a step, endpoint or participant" aria-label="Search steps"></div>
+    <nav class="idx" id="idx" aria-label="All steps"></nav>
+    <p class="sample-note" id="srcNote"></p>
+  </aside>
+</main>
+</div>
+<style>
+.vpanel{max-width:1240px;margin:0 auto}
+.vhead{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between;margin-bottom:18px}
+.vhead h2{font-size:clamp(24px,3vw,32px)}
+.vhead p{margin:6px 0 0;color:var(--mute);max-width:70ch;font-size:15px}
+.tally{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin-bottom:18px}
+.tally button{all:unset;cursor:pointer;background:var(--bg);padding:14px 16px;display:block}
+.tally button:focus-visible{outline:3px solid var(--hi);outline-offset:-3px}
+.tally button[aria-pressed=true]{background:var(--plane2);box-shadow:inset 0 -3px 0 var(--ink)}
+.tally b{display:block;font-size:clamp(26px,3vw,36px);line-height:1.1;font-variant-numeric:tabular-nums}
+.tally span{font-size:14px;color:var(--mute)}
+.bdg{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 5px;font:700 12px/1 "JetBrains Mono",monospace;border:1.5px solid var(--ink);border-radius:11px;flex:none}
+.bdg.warn,.bdg.bad{background:var(--err);border-color:var(--err);color:#fff}
+.bdg.none{border-style:dashed}
+.bdg.ext{border-color:var(--line);color:var(--mute)}
+table.rep{width:100%;border-collapse:collapse;font-size:14px}
+@media(max-width:600px){table.rep{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0!important;padding:3px 0!important;padding-inline-start:7em!important;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mute);font-family:"Hanken Grotesk",sans-serif;white-space:normal}.stack td:empty{display:none}}
+.rep th{text-align:start;font-size:13px;color:var(--mute);font-weight:600;border-bottom:1px solid var(--ink);padding:8px 10px}
+.rep td{border-bottom:1px solid var(--line);padding:10px;vertical-align:top}
+.rep td:first-child{font-family:"JetBrains Mono",monospace;white-space:nowrap}
+.rep .res{display:flex;gap:8px;align-items:center;white-space:nowrap}
+.rep .lnk{min-height:32px;padding:0 10px;font-size:13px}
+.srcline{font-size:13px;color:var(--mute);margin-top:14px}
+.tools{display:flex;flex-wrap:wrap;gap:8px}
+</style>
+<section class="band" id="vCheck" hidden>
+ <div class="vpanel">
+  <div class="vhead">
+   <div><h2 id="chkTitle">Spec check</h2><p>Every API call and response in the diagram, compared with the Nebras OpenAPI specs: method, path, and whether the response code is one the spec defines for that call.</p></div>
+   <div class="tools"><button type="button" id="chkCopy">Copy report (Markdown)</button></div>
+  </div>
+  <div class="tally" id="tally"></div>
+  <div class="scroll"><table class="rep stack" id="repTable"></table></div>
+  <p class="srcline" id="chkSrc"></p>
+ </div>
+</section>
+<style>
+.sides{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:20px}
+.sides button{min-height:40px}
+.sides button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.bsec{margin-bottom:30px}
+.bsec>h3{font-size:20px;margin-bottom:4px}
+.bsec>p{margin:0 0 12px;color:var(--mute);font-size:15px;max-width:70ch}
+.item{display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;border-top:1px solid var(--line);padding:14px 0}
+.item:last-child{border-bottom:1px solid var(--line)}
+.item input[type=checkbox]{width:22px;height:22px;margin:2px 0 0;accent-color:var(--ink)}
+.item.done .ttl{text-decoration:line-through;color:var(--mute)}
+.ttl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-weight:600}
+.ttl .meth{font-family:"JetBrains Mono",monospace;font-size:12px;background:var(--ink);color:var(--bg);padding:1px 7px}
+.ttl code{font-size:14px}
+.facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:10px 0 0;font-size:14px}
+.facts dt{color:var(--mute)}.facts dd{margin:0}
+.facts dd code{font-size:13px}
+.pol{margin:10px 0 0;padding:0;list-style:none;font-size:14px}
+.pol li{padding-inline-start:16px;position:relative;margin-top:2px}
+.pol li::before{content:"";position:absolute;left:2px;top:.6em;width:6px;height:6px;background:var(--ink)}
+.stepl{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.stepl button{min-height:30px;padding:0 8px;font:500 12px "JetBrains Mono",monospace;border-color:var(--line)}
+.plain li{margin:6px 0}
+.prog{font-size:14px;color:var(--mute);margin:-6px 0 18px}
+.prog i{display:block;height:6px;background:var(--plane);margin-top:6px}.prog i b{display:block;height:100%;background:var(--ink)}
+@media(max-width:600px){.facts{grid-template-columns:minmax(0,1fr)}.facts dt{margin-top:6px}}
+</style>
+<section class="band" id="vBuild" hidden>
+ <div class="vpanel">
+  <div class="vhead">
+   <div><h2>What does each side have to build?</h2><p>Pick a side. The list shows the endpoints it has to implement (others call it), the endpoints it calls, and the logic it owns, each with the spec details and the Nebras policies that apply. Tick items off as you go.</p></div>
+   <div class="tools"><button type="button" id="bMd">Copy checklist (Markdown)</button><button type="button" id="bCsv" class="pri">Jira CSV</button></div>
+  </div>
+  <div class="sides" id="sides" role="group" aria-label="Side"></div>
+  <div class="prog" id="prog"></div>
+  <div id="bOut"></div>
+  <p class="srcline" id="bSrc"></p>
+ </div>
+</section>
+
+<style>
+dialog{border:1px solid var(--ink);padding:0;max-width:min(680px,94vw);width:100%;background:var(--bg);color:var(--ink);border-radius:2px}
+dialog::backdrop{background:rgb(0 0 0/.45)}
+.dlg{padding:22px}
+.dlg h2{font-size:24px;margin-bottom:6px}
+.drop{margin:14px 0;border:2px dashed var(--line);padding:22px;text-align:center;background:var(--plane2);cursor:pointer}
+.drop.over{border-color:var(--ink);background:var(--plane)}
+.drop img{max-width:100%;max-height:220px;display:block;margin:10px auto 0}
+.dlg textarea{width:100%;min-height:120px;border:1px solid var(--line);background:var(--bg);padding:10px;font-family:"JetBrains Mono",monospace;font-size:14px;border-radius:2px}
+.dlg label{font-size:14px;color:var(--mute);display:block;margin-top:10px}
+.dlg input[type=text]{width:100%;min-height:44px;border:1px solid var(--line);background:var(--bg);padding:0 12px;font-size:16px;border-radius:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:16px}
+.status{font-size:14px;color:var(--mute);margin-top:10px;min-height:1.5em}
+.status.err{color:var(--err)}
+.bar{height:4px;background:var(--plane);margin-top:6px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--ink);transition:width .3s}
+</style>
+<footer class="band wrap" style="font-size:13px;color:var(--mute);border-top:1px solid var(--line);padding-block:18px">An unofficial learning and review tool. It is not affiliated with or endorsed by Nebras or CBUAE. Spec checks are automatic and can miss things: the Nebras <a href="https://github.com/Nebras-Open-Finance/api-specs" target="_blank" rel="noopener">api-specs</a> repository is the source of truth.</footer>
+<dialog id="dlg">
+ <form class="dlg" id="upForm" method="dialog">
+  <h2>Add a sequence diagram</h2>
+  <p style="margin:0;color:var(--mute)">Drop an image (PNG, JPG or WebP), or paste PlantUML or Mermaid source. Claude reads it and breaks it into explained steps. Large diagrams can take a minute or two.<span id="aiNote"></span></p>
+  <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose or drop an image">
+    <b>Choose an image</b> or drop it here. You can also paste a screenshot.
+    <input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+    <div id="preview"></div>
+  </div>
+  <label for="src">…or diagram source (PlantUML / Mermaid / plain text)</label>
+  <textarea id="src" placeholder="@startuml&#10;TPP -> APIHub: POST /par&#10;..."></textarea>
+  <label for="ctx">Context for the explanation (optional)</label>
+  <input type="text" id="ctx" placeholder="e.g. UAE Open Finance, explain for a product manager">
+  <div class="status" id="status"></div>
+  <div class="bar" id="bar" hidden><i></i></div>
+  <div class="row">
+    <button type="button" id="cancel">Cancel</button>
+    <button type="button" id="go" class="pri">Break it into steps</button>
+  </div>
+ </form>
+</dialog>
+
+<script type="application/json" id="specidx">[{"c":"standards","f":"account-information","fp":"standards/v2.1-errata2/uae-account-information-openapi.yaml","v":"v2.1-errata2","m":"GET","p":"/open-finance/account-information/v2.1/account-access-consents","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":["baseConsentId"],"s":"Retrieve Bank Data Sharing Consents by BaseConsentId"},{"c":"standards","f":"account-information","fp":"standards/v2.1-errata2/uae-account-information-openapi.yaml","v":"v2.1-errata2","m":"GET","p":"/open-finance/account-information/v2.1/account-access-consents/{ConsentId}","codes":["200","400","401","403","405","406","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve Bank Data Sharing Consent by ConsentId"},{"c":"standards","f":"account-information","fp":"standards/v2.1-errata2/uae-account-information-openapi.yaml","v":"v2.1-errata2","m":"PATCH","p":"/open-finance/account-information/v2.1/account-access-consents/{ConsentId}","codes":["204","400","401","403","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Patch Consent"},{"c":"standards","f":"account-information","fp":"standards/v2.1-errata2/uae-account-information-openapi.yaml","v":"v2.1-errata2","m":"GET","p":"/open-finance/account-information/v2.1/accounts","codes":["200","400","401","403","405","406","429","500"],"rh":["authorization"],"rq":[],"s":"Get Accounts"},{"c":"standards","f":"account-information","fp":"standards/v2.1-errata2/uae-account-information-openapi.yaml","v":"v2.1-errata2","m":"GET","p":"/open-finance/account-information/v2.1/accounts/{AccountId}","codes":["200","400","401","403","405","406","429","500"],"rh":["authorization"],"rq":[],"s":"Get an Account"},{"c":"standards","f":"account-information","fp":"standards/v2.1-errata2/uae-account-information-openapi.yaml","v":"v2.1-errata2","m":"GET","p":"/open-finance/account-information/v2.1/accounts/{AccountId}/balances","codes":["200","400","401","403","405","406","429","500"],"rh":["authorization"],"rq":[],"s":"Get Balances"},{"c":"standards","f":"account-information","fp":"standards/v2.1-errata2/uae-account-information-openapi.yaml","v":"v2.1-errata2","m":"GET","p":"/open-finance/account-information/v2.1/accounts/{AccountId}/beneficiaries","codes":["200","400","401","403","405","406","429","500"],"rh":["authorization"],"rq":[],"s":"Get Beneficiaries"},{"c":"standards","f":"account-information","fp":"standards/v2.1-errata2/uae-account-information-openapi.yaml","v":"v2.1-errata2","m":"GET","p":"/open-finance/account-information/v2.1/accounts/{AccountId}/direct-debits","codes":["200","400","401","403","404","405","406","429","500"],"rh":["authorization"],"rq":[],"s":"Get Direct Debits"},{"c":"standards","f":"account-information","fp":"standards/v2.1-errata2/uae-account-information-openapi.yaml","v":"v2.1-errata2","m":"GET","p":"/open-finance/account-information/v2.1/accounts/{AccountId}/product","codes":["200","400","401","403","404","405","406","429","500"],"rh":["authorization"],"rq":[],"s":"Get Product for an Account"},{"c":"standards","f":"account-information","fp":"standards/v2.1-errata2/uae-account-information-openapi.yaml","v":"v2.1-errata2","m":"GET","p":"/open-finance/account-information/v2.1/accounts/{AccountId}/scheduled-payments","codes":["200","400","401","403","404","405","406","429","500"],"rh":["authorization"],"rq":[],"s":"Get Scheduled Payments"},{"c":"standards","f":"account-information","fp":"standards/v2.1-errata2/uae-account-information-openapi.yaml","v":"v2.1-errata2","m":"GET","p":"/open-finance/account-information/v2.1/accounts/{AccountId}/standing-orders","codes":["200","400","401","403","404","405","406","429","500"],"rh":["authorization"],"rq":[],"s":"Get Standing Orders"},{"c":"standards","f":"account-information","fp":"standards/v2.1-errata2/uae-account-information-openapi.yaml","v":"v2.1-errata2","m":"GET","p":"/open-finance/account-information/v2.1/accounts/{AccountId}/transactions","codes":["200","400","401","403","405","406","429","500"],"rh":["authorization"],"rq":[],"s":"Get Transactions"},{"c":"standards","f":"account-information","fp":"standards/v2.1-errata2/uae-account-information-openapi.yaml","v":"v2.1-errata2","m":"GET","p":"/open-finance/account-information/v2.1/accounts/{AccountId}/parties","codes":["200","400","401","403","405","406","429","500"],"rh":["authorization"],"rq":[],"s":"Get Parties for an Account"},{"c":"standards","f":"account-information","fp":"standards/v2.1-errata2/uae-account-information-openapi.yaml","v":"v2.1-errata2","m":"GET","p":"/open-finance/account-information/v2.1/parties","codes":["200","400","401","403","405","406","429","500"],"rh":["authorization"],"rq":[],"s":"Get Parties"},{"c":"standards","f":"account-information","fp":"standards/v2.1-errata2/uae-account-information-openapi.yaml","v":"v2.1-errata2","m":"GET","p":"/open-finance/account-information/v2.1/accounts/{AccountId}/statements","codes":["200","400","401","403","405","406","429","500"],"rh":["authorization"],"rq":[],"s":"Get Statements"},{"c":"standards","f":"account-opening-service-initiation","fp":"standards/v2.1/uae-account-opening-service-initiation-openapi.yaml","v":"v2.1","m":"POST","p":"/open-finance/account-opening/v2.1/accounts","codes":["201","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Initiate account opening"},{"c":"standards","f":"account-opening-service-initiation","fp":"standards/v2.1/uae-account-opening-service-initiation-openapi.yaml","v":"v2.1","m":"GET","p":"/open-finance/account-opening/v2.1/accounts/{AccountId}/status","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve the status of an account opening request"},{"c":"standards","f":"account-opening-service-initiation","fp":"standards/v2.1/uae-account-opening-service-initiation-openapi.yaml","v":"v2.1","m":"PATCH","p":"/open-finance/account-opening/v2.1/accounts/{AccountId}/subscription","codes":["204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Update the subscription for Event Notifications for a given Account Opening requ"},{"c":"standards","f":"atm","fp":"standards/v2.1/uae-atm-openapi.yaml","v":"v2.1","m":"GET","p":"/open-finance/atm/v2.1/atms","codes":["200","400","401","403","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve ATM"},{"c":"standards","f":"authorization-endpoints","fp":"standards/v2.1-errata3/uae-authorization-endpoints-openapi.yaml","v":"v2.1-errata3","m":"POST","p":"/open-finance/auth/v2.1/par","codes":["200","400","405","413","429"],"rh":[],"rq":[],"s":"Pushed Authorization Request endpoint"},{"c":"standards","f":"authorization-endpoints","fp":"standards/v2.1-errata3/uae-authorization-endpoints-openapi.yaml","v":"v2.1-errata3","m":"POST","p":"/open-finance/auth/v2.1/token","codes":["200","400"],"rh":[],"rq":[],"s":"Obtain an Access Token"},{"c":"standards","f":"bank-initiation","fp":"standards/v2.1-errata3/uae-bank-initiation-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/payment/v2.1/payment-consents","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve Linked Payment Consents"},{"c":"standards","f":"bank-initiation","fp":"standards/v2.1-errata3/uae-bank-initiation-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/payment/v2.1/payment-consents/{ConsentId}","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve a Payment Consent"},{"c":"standards","f":"bank-initiation","fp":"standards/v2.1-errata3/uae-bank-initiation-openapi.yaml","v":"v2.1-errata3","m":"PATCH","p":"/open-finance/payment/v2.1/payment-consents/{ConsentId}","codes":["204","400","401","403","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Modify a Payment Consent"},{"c":"standards","f":"bank-initiation","fp":"standards/v2.1-errata3/uae-bank-initiation-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/payment/v2.1/payment-consents/{ConsentId}/refund","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve Refund Details"},{"c":"standards","f":"bank-initiation","fp":"standards/v2.1-errata3/uae-bank-initiation-openapi.yaml","v":"v2.1-errata3","m":"POST","p":"/open-finance/payment/v2.1/payment-consents/{ConsentId}/file","codes":["200","400","401","403","405","406","415","429","500"],"rh":["authorization","x-idempotency-key"],"rq":[],"s":"Upload Bulk/Batch Payment Instruction"},{"c":"standards","f":"bank-initiation","fp":"standards/v2.1-errata3/uae-bank-initiation-openapi.yaml","v":"v2.1-errata3","m":"POST","p":"/open-finance/payment/v2.1/payments","codes":["201","400","401","403","405","406","409","415","429","500"],"rh":["authorization","x-idempotency-key"],"rq":[],"s":"Create a Payment"},{"c":"standards","f":"bank-initiation","fp":"standards/v2.1-errata3/uae-bank-initiation-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/payment/v2.1/payments","codes":["200","400","401","403","405","406","415","429","500"],"rh":["authorization","x-idempotency-key"],"rq":[],"s":"Query for a PaymentId"},{"c":"standards","f":"bank-initiation","fp":"standards/v2.1-errata3/uae-bank-initiation-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/payment/v2.1/payments/{PaymentId}","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve a Payment"},{"c":"standards","f":"bank-initiation","fp":"standards/v2.1-errata3/uae-bank-initiation-openapi.yaml","v":"v2.1-errata3","m":"POST","p":"/open-finance/payment/v2.1/file-payments","codes":["201","400","401","403","405","406","409","415","429","500"],"rh":["authorization","x-idempotency-key"],"rq":[],"s":"Create a Bulk/Batch Payment"},{"c":"standards","f":"bank-initiation","fp":"standards/v2.1-errata3/uae-bank-initiation-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/payment/v2.1/file-payments","codes":["200","400","401","403","405","406","415","429","500"],"rh":["authorization","x-idempotency-key"],"rq":[],"s":"Query for a Bulk/Batch PaymentId"},{"c":"standards","f":"bank-initiation","fp":"standards/v2.1-errata3/uae-bank-initiation-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/payment/v2.1/file-payments/{PaymentId}","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve a Bulk/Batch Payment"},{"c":"standards","f":"bank-initiation","fp":"standards/v2.1-errata3/uae-bank-initiation-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/payment/v2.1/file-payments/{PaymentId}/report","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve a Bulk/Batch Payment Report"},{"c":"standards","f":"confirmation-of-payee","fp":"standards/v2.1-errata2/uae-confirmation-of-payee-openapi.yaml","v":"v2.1-errata2","m":"POST","p":"/open-finance/confirmation-of-payee/v2.1/confirmation","codes":["200","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Confirm the account details are correct based on the parameters supplied"},{"c":"standards","f":"confirmation-of-payee","fp":"standards/v2.1-errata2/uae-confirmation-of-payee-openapi.yaml","v":"v2.1-errata2","m":"POST","p":"/open-finance/confirmation-of-payee/v2.1/discovery","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Discover the LFI that will confirm the payee attributes"},{"c":"standards","f":"fx-service-initiation","fp":"standards/v2.1-errata1/uae-fx-service-initiation-openapi.yaml","v":"v2.1-errata1","m":"POST","p":"/open-finance/fx/v2.1/fx-quotes","codes":["201","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Create an FX quote"},{"c":"standards","f":"fx-service-initiation","fp":"standards/v2.1-errata1/uae-fx-service-initiation-openapi.yaml","v":"v2.1-errata1","m":"GET","p":"/open-finance/fx/v2.1/fx-quotes/{FxQuoteId}","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve an FX quote"},{"c":"standards","f":"fx-service-initiation","fp":"standards/v2.1-errata1/uae-fx-service-initiation-openapi.yaml","v":"v2.1-errata1","m":"PATCH","p":"/open-finance/fx/v2.1/fx-quotes/{FxQuoteId}","codes":["204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Update an FX quote status"},{"c":"standards","f":"fx-service-initiation","fp":"standards/v2.1-errata1/uae-fx-service-initiation-openapi.yaml","v":"v2.1-errata1","m":"PATCH","p":"/open-finance/fx/v2.1/fx-quotes/{FxQuoteId}/subscription","codes":["204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Update the subscription for Event Notifications for a given FX Quote request"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"POST","p":"/open-finance/insurance/v2.1/employment-insurance-policies","codes":["201","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Create an employment insurance policy from a quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/employment-insurance-policies","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve employment insurance policies"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/employment-insurance-policies/{InsurancePolicyId}","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve an employment insurance policy"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/employment-insurance-policies/{InsurancePolicyId}/payment-details","codes":["200","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve employment insurance policy payment details"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"POST","p":"/open-finance/insurance/v2.1/employment-insurance-quotes","codes":["201","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Create an employment insurance quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"PATCH","p":"/open-finance/insurance/v2.1/employment-insurance-quotes/{QuoteId}","codes":["200","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Accept an employment insurance quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/employment-insurance-quotes/{QuoteId}","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve an employment insurance quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"POST","p":"/open-finance/insurance/v2.1/health-insurance-policies","codes":["201","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Create a health insurance policy from a quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/health-insurance-policies","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve health insurance policies"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/health-insurance-policies/{InsurancePolicyId}","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve a health insurance policy"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/health-insurance-policies/{InsurancePolicyId}/payment-details","codes":["200","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve health insurance policy payment details"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"POST","p":"/open-finance/insurance/v2.1/health-insurance-quotes","codes":["201","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Create a health insurance quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"PATCH","p":"/open-finance/insurance/v2.1/health-insurance-quotes/{QuoteId}","codes":["200","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Accept a health insurance quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/health-insurance-quotes/{QuoteId}","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve a health insurance quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"POST","p":"/open-finance/insurance/v2.1/home-insurance-policies","codes":["201","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Create a home insurance policy from a quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/home-insurance-policies","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve home insurance policies"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/home-insurance-policies/{InsurancePolicyId}","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve a home insurance policy"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/home-insurance-policies/{InsurancePolicyId}/payment-details","codes":["200","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve home insurance policy payment details"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"POST","p":"/open-finance/insurance/v2.1/home-insurance-quotes","codes":["201","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Create a home insurance quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"PATCH","p":"/open-finance/insurance/v2.1/home-insurance-quotes/{QuoteId}","codes":["200","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Accept a home insurance quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/home-insurance-quotes/{QuoteId}","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve a home insurance quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/insurance-consents","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":["BaseConsentId"],"s":"Retrieve consents by BaseConsentId"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/insurance-consents/{ConsentId}","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve a consent"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"PATCH","p":"/open-finance/insurance/v2.1/insurance-consents/{ConsentId}","codes":["204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Modify a consent"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"POST","p":"/open-finance/insurance/v2.1/life-insurance-policies","codes":["201","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Create a life insurance policy from a quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/life-insurance-policies","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve life insurance policies"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/life-insurance-policies/{InsurancePolicyId}","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve a life insurance policy"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/life-insurance-policies/{InsurancePolicyId}/payment-details","codes":["200","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve life insurance policy payment details"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"POST","p":"/open-finance/insurance/v2.1/life-insurance-quotes","codes":["201","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Create a life insurance quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"PATCH","p":"/open-finance/insurance/v2.1/life-insurance-quotes/{QuoteId}","codes":["200","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Accept a life insurance quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/life-insurance-quotes/{QuoteId}","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve a life insurance quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"POST","p":"/open-finance/insurance/v2.1/motor-insurance-policies","codes":["201","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Create a motor insurance policy from a quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/motor-insurance-policies","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve motor insurance policies"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/motor-insurance-policies/{InsurancePolicyId}","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve a motor insurance policy"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/motor-insurance-policies/{InsurancePolicyId}/payment-details","codes":["200","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve motor insurance policy payment details"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"POST","p":"/open-finance/insurance/v2.1/motor-insurance-quotes","codes":["201","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Create a motor insurance quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"PATCH","p":"/open-finance/insurance/v2.1/motor-insurance-quotes/{QuoteId}","codes":["200","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Accept a motor insurance quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/motor-insurance-quotes/{QuoteId}","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve a motor insurance quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"POST","p":"/open-finance/insurance/v2.1/renters-insurance-policies","codes":["201","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Create a renters insurance policy from a quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/renters-insurance-policies","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve renters insurance policies"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/renters-insurance-policies/{InsurancePolicyId}","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve a renters insurance policy"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/renters-insurance-policies/{InsurancePolicyId}/payment-details","codes":["200","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve renters insurance policy payment details"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"POST","p":"/open-finance/insurance/v2.1/renters-insurance-quotes","codes":["201","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Create a renters insurance quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"PATCH","p":"/open-finance/insurance/v2.1/renters-insurance-quotes/{QuoteId}","codes":["200","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Accept a renters insurance quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/renters-insurance-quotes/{QuoteId}","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve a renters insurance quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"POST","p":"/open-finance/insurance/v2.1/travel-insurance-policies","codes":["201","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Create a travel insurance policy from a quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/travel-insurance-policies","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve travel insurance policies"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/travel-insurance-policies/{InsurancePolicyId}","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve a travel insurance policy"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/travel-insurance-policies/{InsurancePolicyId}/payment-details","codes":["200","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve travel insurance policy payment details"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"POST","p":"/open-finance/insurance/v2.1/travel-insurance-quotes","codes":["201","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Create a travel insurance quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"PATCH","p":"/open-finance/insurance/v2.1/travel-insurance-quotes/{QuoteId}","codes":["200","204","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Accept a travel insurance quote"},{"c":"standards","f":"insurance","fp":"standards/v2.1-errata3/uae-insurance-openapi.yaml","v":"v2.1-errata3","m":"GET","p":"/open-finance/insurance/v2.1/travel-insurance-quotes/{QuoteId}","codes":["200","400","401","403","404","405","406","415","429","500"],"rh":["authorization"],"rq":[],"s":"Retrieve a travel insurance quote"},{"c":"standards","f":"product","fp":"standards/v2.1/uae-product-openapi.yaml","v":"v2.1","m":"GET","p":"/open-finance/product/v2.1/products","codes":["200","400","401","403","405","406","415","429","500"],"rh":["authorization","x-fapi-customer-ip-address"],"rq":[],"s":"Retrieve Products"},{"c":"standards","f":"product","fp":"standards/v2.1/uae-product-openapi.yaml","v":"v2.1","m":"POST","p":"/open-finance/product/v2.1/leads","codes":["201","400","401","403","405","406","415","429","500"],"rh":["authorization","x-fapi-customer-ip-address"],"rq":[],"s":"Create a Lead"},{"c":"standards","f":"webhook-template","fp":"standards/v2.1-errata2/uae-webhook-template-openapi.yaml","v":"v2.1-errata2","m":"POST","p":"/","codes":["202","204","400","401","403","404","405","406","415","429","500"],"rh":[],"rq":[],"s":"Event Notification Template"},{"c":"api-hub","f":"api-hub-authorisation-server","fp":"api-hub/v2.1.x/uae-api-hub-authorisation-server-openapi.yaml","v":"v2.1.2","m":"GET","p":"/auth","codes":["200","303","400"],"rh":[],"rq":[],"s":"Initiate an authorisation interaction"},{"c":"api-hub","f":"api-hub-authorisation-server","fp":"api-hub/v2.1.x/uae-api-hub-authorisation-server-openapi.yaml","v":"v2.1.2","m":"POST","p":"/auth/{interactionId}/doConfirm","codes":["303"],"rh":[],"rq":[],"s":"End an authorisation interaction with a success response"},{"c":"api-hub","f":"api-hub-authorisation-server","fp":"api-hub/v2.1.x/uae-api-hub-authorisation-server-openapi.yaml","v":"v2.1.2","m":"POST","p":"/auth/{interactionId}/doFail","codes":["303"],"rh":[],"rq":[],"s":"End an authorisation interaction with a failure response"},{"c":"api-hub","f":"api-hub-authorisation-server","fp":"api-hub/v2.1.x/uae-api-hub-authorisation-server-openapi.yaml","v":"v2.1.2","m":"GET","p":"/hello-mtls","codes":["200"],"rh":[],"rq":[],"s":"check connectivity including mtls and provides information about the client cert"},{"c":"api-hub","f":"api-hub-consent-manager","fp":"api-hub/v2.1.x/uae-api-hub-consent-manager-openapi.yaml","v":"v2.1.10","m":"POST","p":"/consents","codes":["201","400"],"rh":[],"rq":[],"s":"Creates a new consent"},{"c":"api-hub","f":"api-hub-consent-manager","fp":"api-hub/v2.1.x/uae-api-hub-consent-manager-openapi.yaml","v":"v2.1.10","m":"GET","p":"/consents","codes":["200","400"],"rh":[],"rq":[],"s":"Retrieves all the consents that meet the search criteria"},{"c":"api-hub","f":"api-hub-consent-manager","fp":"api-hub/v2.1.x/uae-api-hub-consent-manager-openapi.yaml","v":"v2.1.10","m":"GET","p":"/consents/{consentId}","codes":["200","400"],"rh":[],"rq":[],"s":"Retrieve a consent by its id"},{"c":"api-hub","f":"api-hub-consent-manager","fp":"api-hub/v2.1.x/uae-api-hub-consent-manager-openapi.yaml","v":"v2.1.10","m":"PATCH","p":"/consents/{consentId}","codes":["204","400"],"rh":[],"rq":[],"s":"Patches one or more fields in a consent"},{"c":"api-hub","f":"api-hub-consent-manager","fp":"api-hub/v2.1.x/uae-api-hub-consent-manager-openapi.yaml","v":"v2.1.10","m":"GET","p":"/consents/{consentId}/audit","codes":["200","400"],"rh":[],"rq":[],"s":"Retrieve an audit of a consent by the consent's id"},{"c":"api-hub","f":"api-hub-consent-manager","fp":"api-hub/v2.1.x/uae-api-hub-consent-manager-openapi.yaml","v":"v2.1.10","m":"GET","p":"/consent-groups/{consentGroupId}/consents","codes":["200","400"],"rh":[],"rq":[],"s":"Retrieves consents within a consent group"},{"c":"api-hub","f":"api-hub-consent-manager","fp":"api-hub/v2.1.x/uae-api-hub-consent-manager-openapi.yaml","v":"v2.1.10","m":"GET","p":"/psu/{userId}/consents","codes":["200","400"],"rh":[],"rq":[],"s":"Retrieves all the consents associated with a given PSU"},{"c":"api-hub","f":"api-hub-consent-manager","fp":"api-hub/v2.1.x/uae-api-hub-consent-manager-openapi.yaml","v":"v2.1.10","m":"GET","p":"/accounts/{accountId}/consents","codes":["200","400"],"rh":[],"rq":[],"s":"Retrieve consents of a account by its id"},{"c":"api-hub","f":"api-hub-consent-manager","fp":"api-hub/v2.1.x/uae-api-hub-consent-manager-openapi.yaml","v":"v2.1.10","m":"POST","p":"/consent-groups/{consentGroupId}/consents/action/revoke","codes":["204","400"],"rh":[],"rq":[],"s":"Revokes consents within a consent group"},{"c":"api-hub","f":"api-hub-consent-manager","fp":"api-hub/v2.1.x/uae-api-hub-consent-manager-openapi.yaml","v":"v2.1.10","m":"POST","p":"/consents/{consentId}/action/revoke","codes":["204","400"],"rh":[],"rq":[],"s":"Revoke a consent by its id"},{"c":"api-hub","f":"api-hub-consent-manager","fp":"api-hub/v2.1.x/uae-api-hub-consent-manager-openapi.yaml","v":"v2.1.10","m":"GET","p":"/payment-log","codes":["200","400"],"rh":[],"rq":["consentId"],"s":"Retrieve a log of Payments by Consent ID"},{"c":"api-hub","f":"api-hub-consent-manager","fp":"api-hub/v2.1.x/uae-api-hub-consent-manager-openapi.yaml","v":"v2.1.10","m":"PATCH","p":"/payment-log/{id}","codes":["204","400"],"rh":[],"rq":[],"s":"Patches one or more fields in a payment-log based on id ."},{"c":"api-hub","f":"api-hub-consent-manager","fp":"api-hub/v2.1.x/uae-api-hub-consent-manager-openapi.yaml","v":"v2.1.10","m":"PATCH","p":"/account-opening-log/{logId}","codes":["204","400","default"],"rh":[],"rq":[],"s":"Patch the status of an account opening request."},{"c":"api-hub","f":"api-hub-consent-manager","fp":"api-hub/v2.1.x/uae-api-hub-consent-manager-openapi.yaml","v":"v2.1.10","m":"PATCH","p":"/fx-quote-log/{logId}","codes":["204","400"],"rh":[],"rq":[],"s":"Patch the status of an FX quote."},{"c":"api-hub","f":"api-hub-consent-manager","fp":"api-hub/v2.1.x/uae-api-hub-consent-manager-openapi.yaml","v":"v2.1.10","m":"PATCH","p":"/insurance-quote-log/{logId}","codes":["204","400"],"rh":[],"rq":[],"s":"Patch the status of an insurance quote."},{"c":"api-hub","f":"api-hub-consent-manager","fp":"api-hub/v2.1.x/uae-api-hub-consent-manager-openapi.yaml","v":"v2.1.10","m":"GET","p":"/hello-mtls","codes":["200"],"rh":[],"rq":[],"s":"check connectivity including mtls and provides information about the client cert"},{"c":"api-hub","f":"api-hub-tpp-onboarding","fp":"api-hub/v2.1.x/uae-api-hub-tpp-onboarding-openapi.yaml","v":"v2.1-draft1","m":"POST","p":"/tpp-registration","codes":["204","400","401","403","405","406","415","429","500"],"rh":[],"rq":[],"s":"Onboard a TPP with a given LFI"},{"c":"api-hub","f":"api-hub-tpp-reports","fp":"api-hub/v2.1.x/uae-api-hub-tpp-reports-openapi.yaml","v":"v2.1-draft1","m":"GET","p":"/tpp-reports","codes":["200","400","401","403","405","406","415","429","500"],"rh":["authorization"],"rq":["ReportingPeriodStartDate","ReportingPeriodEndDate"],"s":"TPP Reports for Open Finance Platform"},{"c":"ozone-connect","f":"ozone-connect-bank-data-sharing","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-data-sharing-openapi.yaml","v":"v2.1.11","m":"GET","p":"/accounts","codes":["200","400","401","403","500","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id","o3-psu-identifier"],"rq":["accountIds","page","page-size"],"s":"Retrieve accounts"},{"c":"ozone-connect","f":"ozone-connect-bank-data-sharing","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-data-sharing-openapi.yaml","v":"v2.1.11","m":"GET","p":"/accounts/{accountId}","codes":["200","400","401","403","500","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id","o3-psu-identifier"],"rq":[],"s":"Retrieve an account"},{"c":"ozone-connect","f":"ozone-connect-bank-data-sharing","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-data-sharing-openapi.yaml","v":"v2.1.11","m":"GET","p":"/accounts/{accountId}/balances","codes":["200","400","401","403","500","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id","o3-psu-identifier"],"rq":["page","page-size"],"s":"Fetch the balances for the account specified by the account id."},{"c":"ozone-connect","f":"ozone-connect-bank-data-sharing","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-data-sharing-openapi.yaml","v":"v2.1.11","m":"GET","p":"/accounts/{accountId}/transactions","codes":["200","400","401","403","500","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id","o3-psu-identifier"],"rq":["page","page-size"],"s":"Fetch transactions for the account specified by the accountId"},{"c":"ozone-connect","f":"ozone-connect-bank-data-sharing","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-data-sharing-openapi.yaml","v":"v2.1.11","m":"GET","p":"/accounts/{accountId}/direct-debits","codes":["200","400","401","403","500","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id","o3-psu-identifier"],"rq":["page","page-size"],"s":"Fetch the direct debits specified by the account id"},{"c":"ozone-connect","f":"ozone-connect-bank-data-sharing","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-data-sharing-openapi.yaml","v":"v2.1.11","m":"GET","p":"/accounts/{accountId}/scheduled-payments","codes":["200","400","401","403","500","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id","o3-psu-identifier"],"rq":["page","page-size"],"s":"Fetch the scheduled payments specified by the account id"},{"c":"ozone-connect","f":"ozone-connect-bank-data-sharing","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-data-sharing-openapi.yaml","v":"v2.1.11","m":"GET","p":"/accounts/{accountId}/standing-orders","codes":["200","400","401","403","500","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id","o3-psu-identifier"],"rq":["page","page-size"],"s":"Fetch the standing orders specified by the account id"},{"c":"ozone-connect","f":"ozone-connect-bank-data-sharing","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-data-sharing-openapi.yaml","v":"v2.1.11","m":"GET","p":"/customer","codes":["200","400","401","403","500","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id","o3-psu-identifier"],"rq":[],"s":"Fetch customer"},{"c":"ozone-connect","f":"ozone-connect-bank-data-sharing","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-data-sharing-openapi.yaml","v":"v2.1.11","m":"POST","p":"/customers/action/cop-query","codes":["200","400","401","403","500","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":["page","page-size"],"s":"Fetches customer data based on a confirmation of payee query"},{"c":"ozone-connect","f":"ozone-connect-bank-data-sharing","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-data-sharing-openapi.yaml","v":"v2.1.11","m":"GET","p":"/accounts/{accountId}/customer","codes":["200","400","401","403","500","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id","o3-psu-identifier"],"rq":["page","page-size"],"s":"Fetch the customers specified by the account id"},{"c":"ozone-connect","f":"ozone-connect-bank-data-sharing","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-data-sharing-openapi.yaml","v":"v2.1.11","m":"GET","p":"/accounts/{accountId}/beneficiaries","codes":["200","400","401","403","500","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id","o3-psu-identifier"],"rq":["page","page-size"],"s":"Fetch the beneficiaries specified by the account id"},{"c":"ozone-connect","f":"ozone-connect-bank-data-sharing","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-data-sharing-openapi.yaml","v":"v2.1.11","m":"GET","p":"/accounts/{accountId}/products","codes":["200","400","401","403","500","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id","o3-psu-identifier"],"rq":["page","page-size"],"s":"Fetch products."},{"c":"ozone-connect","f":"ozone-connect-bank-data-sharing","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-data-sharing-openapi.yaml","v":"v2.1.11","m":"GET","p":"/accounts/{accountId}/statements","codes":["200","400","401","403","500","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id","o3-psu-identifier"],"rq":["page","page-size"],"s":"Get statements for a given account"},{"c":"ozone-connect","f":"ozone-connect-bank-open-data","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-open-data-openapi.yaml","v":"v2.1.1","m":"GET","p":"/atm","codes":["200","400","403","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Retrieve ATM data"},{"c":"ozone-connect","f":"ozone-connect-bank-products-data","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-products-data-openapi.yaml","v":"v2.1.2","m":"GET","p":"/products","codes":["200","400","401","403","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","x-fapi-customer-ip-address"],"rq":["page","page-size"],"s":"Retrieve Products"},{"c":"ozone-connect","f":"ozone-connect-bank-products-data","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-products-data-openapi.yaml","v":"v2.1.2","m":"POST","p":"/leads","codes":["201","400","401","403","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","x-fapi-customer-ip-address"],"rq":[],"s":"Create a Lead"},{"c":"ozone-connect","f":"ozone-connect-bank-service-initiation","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-service-initiation-openapi.yaml","v":"v2.1.8","m":"POST","p":"/payments","codes":["201","400","403","409","500","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id","o3-psu-identifier"],"rq":[],"s":"Make a payment"},{"c":"ozone-connect","f":"ozone-connect-bank-service-initiation","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-service-initiation-openapi.yaml","v":"v2.1.8","m":"GET","p":"/payments/{paymentId}","codes":["200","400","403","500","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id","o3-psu-identifier"],"rq":[],"s":"Get a payment"},{"c":"ozone-connect","f":"ozone-connect-bank-service-initiation","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-service-initiation-openapi.yaml","v":"v2.1.8","m":"GET","p":"/payments/{paymentId}/report-file","codes":["200","400","403","500","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id","o3-psu-identifier"],"rq":[],"s":"report file for bulk payments"},{"c":"ozone-connect","f":"ozone-connect-bank-service-initiation","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-service-initiation-openapi.yaml","v":"v2.1.8","m":"POST","p":"/payment-consents","codes":["201","400","403","500","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id","o3-psu-identifier"],"rq":[],"s":"Create a payment consent for file payment operations"},{"c":"ozone-connect","f":"ozone-connect-bank-service-initiation","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-service-initiation-openapi.yaml","v":"v2.1.8","m":"POST","p":"/payment-consents/{consentId}/file","codes":["204","400","403","500","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id","o3-psu-identifier"],"rq":[],"s":"Submit payment instruction file for bulk/batch payments"},{"c":"ozone-connect","f":"ozone-connect-bank-service-initiation","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-service-initiation-openapi.yaml","v":"v2.1.8","m":"GET","p":"/payment-consents/{consentId}/refund","codes":["200","400","403","500","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id","o3-psu-identifier"],"rq":[],"s":"Retrieve Refund Account Details for a Payment Consent"},{"c":"ozone-connect","f":"ozone-connect-bank-service-initiation","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-service-initiation-openapi.yaml","v":"v2.1.8","m":"POST","p":"/accounts","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Create an account"},{"c":"ozone-connect","f":"ozone-connect-bank-service-initiation","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-service-initiation-openapi.yaml","v":"v2.1.8","m":"GET","p":"/accounts/{AccountId}/status","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Retrieve the status of an account opening request"},{"c":"ozone-connect","f":"ozone-connect-bank-service-initiation","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-service-initiation-openapi.yaml","v":"v2.1.8","m":"POST","p":"/fx-quotes","codes":["201","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Create an FX quote"},{"c":"ozone-connect","f":"ozone-connect-bank-service-initiation","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-service-initiation-openapi.yaml","v":"v2.1.8","m":"GET","p":"/fx-quotes/{FxQuoteId}","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Retrieve an FX quote"},{"c":"ozone-connect","f":"ozone-connect-bank-service-initiation","fp":"ozone-connect/v2.1.x/uae-ozone-connect-bank-service-initiation-openapi.yaml","v":"v2.1.8","m":"PATCH","p":"/fx-quotes/{FxQuoteId}","codes":["204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Update an FX quote status"},{"c":"ozone-connect","f":"ozone-connect-caap-operations","fp":"ozone-connect/v2.1.x/uae-ozone-connect-caap-operations-openapi.yaml","v":"v2.1.5","m":"POST","p":"/consent/actions/augment","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Provide data to update a given Consent"},{"c":"ozone-connect","f":"ozone-connect-caap-operations","fp":"ozone-connect/v2.1.x/uae-ozone-connect-caap-operations-openapi.yaml","v":"v2.1.5","m":"POST","p":"/consent/actions/validate","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Validate a given Consent"},{"c":"ozone-connect","f":"ozone-connect-caap-operations","fp":"ozone-connect/v2.1.x/uae-ozone-connect-caap-operations-openapi.yaml","v":"v2.1.5","m":"POST","p":"/users/actions/challenge/complete","codes":["200","400","403","409","500","default"],"rh":[],"rq":[],"s":"Complete a user challenge"},{"c":"ozone-connect","f":"ozone-connect-caap-operations","fp":"ozone-connect/v2.1.x/uae-ozone-connect-caap-operations-openapi.yaml","v":"v2.1.5","m":"POST","p":"/users/actions/challenge/initialize","codes":["200","400","403","409","500","default"],"rh":[],"rq":[],"s":"Create a user challenge resource"},{"c":"ozone-connect","f":"ozone-connect-caap-operations","fp":"ozone-connect/v2.1.x/uae-ozone-connect-caap-operations-openapi.yaml","v":"v2.1.5","m":"POST","p":"/users/actions/challenge/query","codes":["200","400","403","409","500","default"],"rh":[],"rq":[],"s":"Query an outstanding user challenge"},{"c":"ozone-connect","f":"ozone-connect-caap-operations","fp":"ozone-connect/v2.1.x/uae-ozone-connect-caap-operations-openapi.yaml","v":"v2.1.5","m":"POST","p":"/users/actions/deregister","codes":["204","400","403","409","500","default"],"rh":[],"rq":[],"s":"Deregistration of a User"},{"c":"ozone-connect","f":"ozone-connect-caap-operations","fp":"ozone-connect/v2.1.x/uae-ozone-connect-caap-operations-openapi.yaml","v":"v2.1.5","m":"POST","p":"/users/actions/pii/decrypt","codes":["200","400","403","409","500","default"],"rh":[],"rq":[],"s":"Decrypt PII associated with a given user."},{"c":"ozone-connect","f":"ozone-connect-caap-operations","fp":"ozone-connect/v2.1.x/uae-ozone-connect-caap-operations-openapi.yaml","v":"v2.1.5","m":"POST","p":"/users/actions/register/complete","codes":["200","400","403","409","500","default"],"rh":[],"rq":[],"s":"Complete the registration of a User"},{"c":"ozone-connect","f":"ozone-connect-caap-operations","fp":"ozone-connect/v2.1.x/uae-ozone-connect-caap-operations-openapi.yaml","v":"v2.1.5","m":"POST","p":"/users/actions/register/initialize","codes":["201","400","403","409","500","default"],"rh":[],"rq":[],"s":"Initialize the registration of a User"},{"c":"ozone-connect","f":"ozone-connect-caap-operations","fp":"ozone-connect/v2.1.x/uae-ozone-connect-caap-operations-openapi.yaml","v":"v2.1.5","m":"GET","p":"/accounts","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id","o3-psu-identifier"],"rq":["page","page-size"],"s":"Retrieve accounts"},{"c":"ozone-connect","f":"ozone-connect-caap-operations","fp":"ozone-connect/v2.1.x/uae-ozone-connect-caap-operations-openapi.yaml","v":"v2.1.5","m":"GET","p":"/accounts/{accountId}","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id","o3-psu-identifier"],"rq":[],"s":"Retrieve an account"},{"c":"ozone-connect","f":"ozone-connect-caap-operations","fp":"ozone-connect/v2.1.x/uae-ozone-connect-caap-operations-openapi.yaml","v":"v2.1.5","m":"GET","p":"/employment-insurance-policies","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":["insurancePolicyIds","page","page-size"],"s":"Retrieve employment insurance policies"},{"c":"ozone-connect","f":"ozone-connect-caap-operations","fp":"ozone-connect/v2.1.x/uae-ozone-connect-caap-operations-openapi.yaml","v":"v2.1.5","m":"GET","p":"/health-insurance-policies","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":["insurancePolicyIds","page","page-size"],"s":"Retrieve health insurance policies"},{"c":"ozone-connect","f":"ozone-connect-caap-operations","fp":"ozone-connect/v2.1.x/uae-ozone-connect-caap-operations-openapi.yaml","v":"v2.1.5","m":"GET","p":"/home-insurance-policies","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":["insurancePolicyIds","page","page-size"],"s":"Retrieve home insurance policies"},{"c":"ozone-connect","f":"ozone-connect-caap-operations","fp":"ozone-connect/v2.1.x/uae-ozone-connect-caap-operations-openapi.yaml","v":"v2.1.5","m":"GET","p":"/life-insurance-policies","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":["insurancePolicyIds","page","page-size"],"s":"Retrieve life insurance policies"},{"c":"ozone-connect","f":"ozone-connect-caap-operations","fp":"ozone-connect/v2.1.x/uae-ozone-connect-caap-operations-openapi.yaml","v":"v2.1.5","m":"GET","p":"/motor-insurance-policies","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":["insurancePolicyIds","page","page-size"],"s":"Retrieve motor insurance policies"},{"c":"ozone-connect","f":"ozone-connect-caap-operations","fp":"ozone-connect/v2.1.x/uae-ozone-connect-caap-operations-openapi.yaml","v":"v2.1.5","m":"GET","p":"/renters-insurance-policies","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":["insurancePolicyIds","page","page-size"],"s":"Retrieve renters insurance policies"},{"c":"ozone-connect","f":"ozone-connect-caap-operations","fp":"ozone-connect/v2.1.x/uae-ozone-connect-caap-operations-openapi.yaml","v":"v2.1.5","m":"GET","p":"/travel-insurance-policies","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":["insurancePolicyIds","page","page-size"],"s":"Retrieve travel insurance policies"},{"c":"ozone-connect","f":"ozone-connect-consent-events-actions","fp":"ozone-connect/v2.1.x/uae-ozone-connect-consent-events-actions-openapi.yaml","v":"v2.1.7","m":"POST","p":"/consent/event/{operation}","codes":["204","400","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id"],"rq":[],"s":"Called to inform a financial institution that a consent has been created or modi"},{"c":"ozone-connect","f":"ozone-connect-consent-events-actions","fp":"ozone-connect/v2.1.x/uae-ozone-connect-consent-events-actions-openapi.yaml","v":"v2.1.7","m":"POST","p":"/consent/action/augment","codes":["200","400","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id"],"rq":[],"s":"Account action augmentation"},{"c":"ozone-connect","f":"ozone-connect-consent-events-actions","fp":"ozone-connect/v2.1.x/uae-ozone-connect-consent-events-actions-openapi.yaml","v":"v2.1.7","m":"POST","p":"/consent/action/validate","codes":["200","400","default"],"rh":["o3-provider-id","o3-aspsp-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-consent-id","o3-ozone-interaction-id"],"rq":[],"s":"Provides an opportunity for a financial institution to validate a consent before"},{"c":"ozone-connect","f":"ozone-connect-health-check","fp":"ozone-connect/v2.1.x/uae-ozone-connect-health-check-openapi.yaml","v":"v2.1.2","m":"GET","p":"/hello","codes":["200","default"],"rh":[],"rq":[],"s":"check connectivity without a mutual tls check"},{"c":"ozone-connect","f":"ozone-connect-health-check","fp":"ozone-connect/v2.1.x/uae-ozone-connect-health-check-openapi.yaml","v":"v2.1.2","m":"GET","p":"/hello-mtls","codes":["200","401","default"],"rh":[],"rq":[],"s":"check connectivity including mtls"},{"c":"ozone-connect","f":"ozone-connect-health-check","fp":"ozone-connect/v2.1.x/uae-ozone-connect-health-check-openapi.yaml","v":"v2.1.2","m":"GET","p":"/echo-cert","codes":["200","401","default"],"rh":[],"rq":[],"s":"Provides information about the client cert that the server received"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"POST","p":"/employment-insurance-policies","codes":["201","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Create an employment insurance policy from a quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/employment-insurance-policies","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":["insurancePolicyIds","page","page-size"],"s":"Retrieve employment insurance policies"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/employment-insurance-policies/{InsurancePolicyId}","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":[],"s":"Retrieve an employment insurance policy"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/employment-insurance-policies/{InsurancePolicyId}/payment-details","codes":["200","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":[],"s":"Retrieve employment insurance policy payment details"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"POST","p":"/employment-insurance-quotes","codes":["201","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Create an employment insurance quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/employment-insurance-quotes/{QuoteId}","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Retrieve an employment insurance quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"PATCH","p":"/employment-insurance-quotes/{QuoteId}","codes":["200","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Accept an employment insurance quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"POST","p":"/health-insurance-policies","codes":["201","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Create a health insurance policy from a quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/health-insurance-policies","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":["insurancePolicyIds","page","page-size"],"s":"Retrieve health insurance policies"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/health-insurance-policies/{InsurancePolicyId}","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":[],"s":"Retrieve a health insurance policy"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/health-insurance-policies/{InsurancePolicyId}/payment-details","codes":["200","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":[],"s":"Retrieve health insurance policy payment details"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"POST","p":"/health-insurance-quotes","codes":["201","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Create a health insurance quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/health-insurance-quotes/{QuoteId}","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Retrieve a health insurance quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"PATCH","p":"/health-insurance-quotes/{QuoteId}","codes":["200","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Accept a health insurance quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"POST","p":"/home-insurance-policies","codes":["201","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Create a home insurance policy from a quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/home-insurance-policies","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":["insurancePolicyIds","page","page-size"],"s":"Retrieve home insurance policies"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/home-insurance-policies/{InsurancePolicyId}","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":[],"s":"Retrieve a home insurance policy"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/home-insurance-policies/{InsurancePolicyId}/payment-details","codes":["200","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":[],"s":"Retrieve home insurance policy payment details"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"POST","p":"/home-insurance-quotes","codes":["201","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Create a home insurance quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/home-insurance-quotes/{QuoteId}","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Retrieve a home insurance quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"PATCH","p":"/home-insurance-quotes/{QuoteId}","codes":["200","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Accept a home insurance quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"POST","p":"/life-insurance-policies","codes":["201","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Create a life insurance policy from a quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/life-insurance-policies","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":["insurancePolicyIds","page","page-size"],"s":"Retrieve life insurance policies"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/life-insurance-policies/{InsurancePolicyId}","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":[],"s":"Retrieve a life insurance policy"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/life-insurance-policies/{InsurancePolicyId}/payment-details","codes":["200","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":[],"s":"Retrieve life insurance policy payment details"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"POST","p":"/life-insurance-quotes","codes":["201","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Create a life insurance quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/life-insurance-quotes/{QuoteId}","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Retrieve a life insurance quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"PATCH","p":"/life-insurance-quotes/{QuoteId}","codes":["200","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Accept a life insurance quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"POST","p":"/motor-insurance-policies","codes":["201","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Create a motor insurance policy from a quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/motor-insurance-policies","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":["insurancePolicyIds","page","page-size"],"s":"Retrieve motor insurance policies"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/motor-insurance-policies/{InsurancePolicyId}","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":[],"s":"Retrieve a motor insurance policy"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/motor-insurance-policies/{InsurancePolicyId}/payment-details","codes":["200","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":[],"s":"Retrieve motor insurance policy payment details"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"POST","p":"/motor-insurance-quotes","codes":["201","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Create a motor insurance quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/motor-insurance-quotes/{QuoteId}","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Retrieve a motor insurance quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"PATCH","p":"/motor-insurance-quotes/{QuoteId}","codes":["200","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Accept a motor insurance quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"POST","p":"/renters-insurance-policies","codes":["201","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Create a renters insurance policy from a quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/renters-insurance-policies","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":["insurancePolicyIds","page","page-size"],"s":"Retrieve renters insurance policies"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/renters-insurance-policies/{InsurancePolicyId}","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":[],"s":"Retrieve a renters insurance policy"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/renters-insurance-policies/{InsurancePolicyId}/payment-details","codes":["200","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":[],"s":"Retrieve renters insurance policy payment details"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"POST","p":"/renters-insurance-quotes","codes":["201","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Create a renters insurance quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/renters-insurance-quotes/{QuoteId}","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Retrieve a renters insurance quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"PATCH","p":"/renters-insurance-quotes/{QuoteId}","codes":["200","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Accept a renters insurance quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"POST","p":"/travel-insurance-policies","codes":["201","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Create a travel insurance policy from a quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/travel-insurance-policies","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":["insurancePolicyIds","page","page-size"],"s":"Retrieve travel insurance policies"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/travel-insurance-policies/{InsurancePolicyId}","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":[],"s":"Retrieve a travel insurance policy"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/travel-insurance-policies/{InsurancePolicyId}/payment-details","codes":["200","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id","o3-consent-id","o3-psu-identifier"],"rq":[],"s":"Retrieve travel insurance policy payment details"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"POST","p":"/travel-insurance-quotes","codes":["201","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Create a travel insurance quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"GET","p":"/travel-insurance-quotes/{QuoteId}","codes":["200","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Retrieve a travel insurance quote"},{"c":"ozone-connect","f":"ozone-connect-insurance","fp":"ozone-connect/v2.1.x/uae-ozone-connect-insurance-openapi.yaml","v":"v2.1.5","m":"PATCH","p":"/travel-insurance-quotes/{QuoteId}","codes":["200","204","400","403","409","500","default"],"rh":["o3-provider-id","o3-caller-org-id","o3-caller-client-id","o3-caller-software-statement-id","o3-api-uri","o3-api-operation","o3-ozone-interaction-id"],"rq":[],"s":"Accept a travel insurance quote"}]</script>
+<script>
+{
+/* ---------- Built-in example: UAE Bank Data Sharing – Account Access ---------- */
+const UAE = {
+ id:'uae-ais',
+ title:'UAE Bank Data Sharing – Account Access',
+ source:'Your uploaded diagram, broken down by Claude, Dec 2026. Grounded in the Nebras v2.1 standards; confirm exact fields in the api-specs repo.',
+ actors:[
+  ['U','User (PSU)','User'],
+  ['TA','TPP App','TPP'],['TS','TPP App Server','TPP'],
+  ['OD','OIDC Discovery','API Hub'],['AS','Authorisation Server','API Hub'],['RS','Resource Server','API Hub'],['CM','Consent Manager','API Hub'],['OCC','Ozone Connect Client','API Hub'],
+  ['LA','Authorisation App','LFI'],['LB','Auth App Backend','LFI'],['OC','Ozone Connect','LFI'],['BS','Backend Server','LFI'],
+  ['PA','Participant API','Trust Framework'],['JW','JWKS','Trust Framework']
+ ],
+ stages:[
+ {name:'1. User starts the flow',sum:'The customer chooses to share bank data with a TPP app. How this screen looks is up to each TPP; the diagram only says what has to happen.',steps:[
+  ['1000','U','TA','Agree data sharing consent','','The customer tells the TPP app they want to share their bank account data, for example to link accounts for budgeting or a loan check.','This is the business trigger. Nothing technical has happened yet. The TPP must explain clearly what data it wants and why, because that becomes the consent.','The diagram notes Stage 1 is indicative only: TPPs design their own UX here.'],
+  ['1001','TA','TS','Initiate data sharing consent request','','The app tells the TPP back end to start a new consent journey for this customer.','Secrets (signing keys, client credentials, certificates) live only on the server. The mobile or web app never talks to the API Hub directly.',''],
+  ['1002','TS','TA','Request LFI selection','','The server asks the app to find out which bank (LFI) holds the customer\'s accounts.','Every consent targets one LFI. The server needs that choice before it can find the right endpoints.','']
+ ]},
+ {name:'2. Find the bank\'s endpoints',sum:'The TPP uses the Trust Framework to find the chosen LFI\'s details and then reads its OpenID Discovery document to get the URLs it will call.',steps:[
+  ['2000','TA','U','Request LFI selection','','The app shows a bank picker.','The list usually comes from the Trust Framework directory, so only onboarded, live LFIs appear.','Filter by live AIS support and the right segment (retail, SME or corporate) so customers never pick a bank that cannot serve them.'],
+  ['2001','U','TA','Send LFI selection','','The customer picks their bank.','',''],
+  ['2002','TA','TS','Send LFI selection','','The app passes the chosen LFI to the server.','',''],
+  ['2003','TS','PA','GET /participants','opt: Retrieve participant information','The server calls the Trust Framework Participant API, which lists every participant with its metadata, including each LFI\'s OpenID Discovery endpoint.','This is how a TPP finds where an LFI\'s authorisation server lives without hard-coding URLs.','Optional: skip it if the cached copy is still fresh. The production directory is public at data.directory.openfinance.ae/participants.'],
+  ['2004','PA','TS','200 OK { … }','opt: Retrieve participant information','The directory returns participants: organisations, their authorisation servers and the API resources (with versions) each one exposes.','The TPP learns which API versions this LFI supports, which decides the payload shape it must send.',''],
+  ['2005','TS','TS','Lookup LFI Discovery endpoint','','From the directory data, the server picks out the selected LFI\'s OpenID Discovery URL.','OpenID Discovery gives everything needed to call the LFI: where to get an authorisation code and access token, and the LFI public key for encrypting PII.',''],
+  ['2006','TS','OD','GET /.well-known/openid-configuration','opt: Retrieve discovery information','The server fetches the discovery document from the API Hub\'s OIDC Discovery service for that LFI.','It lists the PAR endpoint, authorisation endpoint, token endpoint, JWKS URI and supported algorithms.','Optional: skip it if the cached copy is still fresh.'],
+  ['2007','OD','TS','200 OK { … }','opt: Retrieve discovery information','The discovery metadata comes back.','',''],
+  ['2008','TS','TS','Get URLs for selected LFI','','The server stores the endpoints it will use next: /par, /auth (via the LFI) and /token on the API Hub, plus the resource server base URL.','All of these URLs are on the API Hub, not the bank. The TPP never calls an LFI directly; everything is mediated by the Hub.','']
+ ]},
+ {name:'3. Build the consent and PAR',sum:'The TPP builds the consent object, protects any personal data inside it, and wraps it all into a Pushed Authorization Request.',steps:[
+  ['3000','TS','TS','Prepare consent object','','The server builds the consent: the permissions requested (for example account details, balances, transactions), expiry, transaction date range and a ConsentId.','The consent is the legal and technical record of what the customer agreed to. Every later API call is checked against it.','The TPP generates the ConsentId as a v4 UUID. The Hub then checks it is unique (step 4006).'],
+  ['3001','TS','JW','GET /jwks','opt: TPP provides PII in consent, payment initiation, or login_hint','If any personal data (PII) will be sent, the TPP fetches the LFI\'s public encryption key from the JWKS endpoint listed in discovery.','PII must be encrypted so only the LFI can read it. The API Hub passes it along but cannot read it.','Needed whenever PII is in the consent, in a payment initiation, or in login_hint.'],
+  ['3002','JW','TS','200 OK { "keys": [ … ] }','opt: TPP provides PII in consent, payment initiation, or login_hint','The LFI\'s public keys come back. The TPP picks the encryption key by its kid.','',''],
+  ['3003','TS','TS','Create JWT and sign PII as JWS','opt: TPP provides PII in consent','The PII is placed in a JWT and signed with the TPP\'s signing key, which is registered with the Trust Framework.','The signature proves the PII came from this TPP and was not changed in transit.','If no PII is sent, steps 3003 to 3005 are skipped.'],
+  ['3004','TS','TS','Encrypt JWS as JWE','opt: TPP provides PII in consent','The signed token is then encrypted with the LFI\'s public key: sign first, then encrypt.','Confidentiality: only the LFI\'s private key can open it.',''],
+  ['3005','TS','TS','Add encrypted PII data to consent object','opt: TPP provides PII in consent','The encrypted block is placed in the consent object.','',''],
+  ['3006','TS','TS','Create Rich Authorization Request (RAR) using consent object','','The consent is wrapped into an OAuth "authorization_details" structure, which is the RAR.','RAR lets a detailed, typed consent travel inside a standard OAuth request instead of a vague scope string.','Exact authorization_details fields are in the v2.1 Authorization Endpoints spec (check errata3).'],
+  ['3007','TS','TS','Create Pushed Authorization Request (PAR) object','','The server builds the PAR: client_id, redirect_uri, scope, PKCE challenge, the RAR, and so on, as a signed request object.','With PAR, the authorisation request is sent server to server, so it cannot be tampered with in the browser. FAPI 2.0 requires it.',''],
+  ['3008','TS','TS','Create JWT and sign PII as JWS','opt: TPP provides Emirates ID or Trade Licence Number','The TPP can optionally send the customer\'s Emirates ID (or company Trade Licence Number) as a signed JWT.','This lets the LFI check that the person logging in is the same person the TPP onboarded.',''],
+  ['3009','TS','TS','Encrypt JWS as JWE','opt: TPP provides Emirates ID or Trade Licence Number','The signed identifier is encrypted with the LFI\'s public key.','',''],
+  ['3010','TS','TS','Set login_hint with JWE in PAR','opt: TPP provides Emirates ID or Trade Licence Number','The encrypted identifier goes into the PAR\'s login_hint parameter.','The LFI decrypts it later (step 5018) and can block a mismatch, for example if someone else logs into the bank app.','See the Nebras knowledge-base article on login_hint with Emirates ID.']
+ ]},
+ {name:'4. Send the consent to the API Hub',sum:'The PAR goes to the Hub. The Hub checks the TPP and the consent, may ask the LFI to pre-validate it, stores the consent and returns a request_uri.',steps:[
+  ['4000','TS','AS','POST /par','','The TPP server sends the PAR to the API Hub authorisation server over mTLS, authenticating with its client credentials (private_key_jwt).','This is the moment the consent enters the ecosystem. From here on the API Hub is its single source of truth.',''],
+  ['4001','AS','AS','Validate client','','The Hub checks the TPP is registered and active, the certificate matches, and the request signature is valid.','It stops unregistered or suspended TPPs before any consent is created.',''],
+  ['4002','AS','TS','400 Bad Request { "error": "…" }','alt: Client is invalid','If client validation fails, the Hub rejects the request.','No consent is created.','Log x-fapi-interaction-id. Nebras support needs it to investigate.'],
+  ['4003','TS','TA','Response','alt: Client is invalid','The server tells the app the flow failed.','',''],
+  ['4004','TA','U','Display error page','alt: Client is invalid','The customer sees an error. The journey ends.','',''],
+  ['4005','AS','CM','Process RAR','alt: Client is valid','The authorisation server hands the RAR (the consent) to the Consent Manager.','Note in the diagram: the 2024 release supports only one consent per PAR.',''],
+  ['4006','CM','CM','Ensure ConsentId value is unique','Execute RAR validation','The Consent Manager checks no other consent already uses this ConsentId.','The ConsentId is the key for the whole consent lifecycle, so duplicates would break revocation, look-ups and reporting.',''],
+  ['4007','CM','CM','Local consent pre-save validations','Execute RAR validation','The Hub validates the RAR against the schema: required fields, permission codes, dates and so on.','The Hub owns these checks, so every LFI gets consents that are already well formed.',''],
+  ['4008','CM','OCC','Consent pre-save validations','opt: Consent pre-save validations','Optionally, the Hub asks the LFI to run its own checks before saving.','Some LFIs want to reject things early, for example an account type they do not support.','Optional for LFIs. If it is switched on, the LFI receives all consent properties.'],
+  ['4009','OCC','OC','POST /consents/action/validate','opt: Consent pre-save validations','The Hub\'s Ozone Connect client calls the LFI\'s Ozone Connect validate endpoint.','This is an LFI-built endpoint, defined in the Ozone Connect Consent Events/Actions spec.',''],
+  ['4010','OC','OCC','200 OK','opt: Consent pre-save validations','The LFI returns its verdict.','',''],
+  ['4011','OCC','CM','Validation response','opt: Consent pre-save validations','The result goes back to the Consent Manager.','',''],
+  ['4012','CM','AS','Error response','alt: RAR is invalid','If any validation fails, the Consent Manager returns an error. The Hub stops at the first failure.','',''],
+  ['4013','AS','TS','400 Bad Request { "error": "…" }','alt: RAR is invalid','The Hub rejects the PAR.','PAR supports more HTTP status codes than plain OAuth 2.0, so the error will not always be 400.',''],
+  ['4014','TS','TA','Error response','alt: RAR is invalid','','',''],
+  ['4015','TA','U','Display error page','alt: RAR is invalid','The TPP should tell the customer they cannot go ahead.','',''],
+  ['4016','CM','CM','Create consent','alt: RAR is valid','The consent is saved in the API Hub with status AwaitingAuthorisation.','Central consent: only the Hub stores it, and LFIs must not keep their own consent state.',''],
+  ['4017','CM','OCC','Emit post consent event','opt: Emit post consent event','Optionally, the Hub tells the LFI a new consent was created.','Lets the LFI prepare, for example by warming caches or logging. This depends on how the LFI is configured on the Hub.',''],
+  ['4018','OCC','OC','POST /consents/event/post','opt: Emit post consent event','The event is delivered to the LFI\'s Ozone Connect.','',''],
+  ['4019','OC','OCC','200 OK','opt: Emit post consent event','','',''],
+  ['4020','OCC','CM','Event emitted','opt: Emit post consent event','','',''],
+  ['4021','CM','AS','Array<ConsentId>','','The Consent Manager returns the ID(s) of the consent it created.','',''],
+  ['4022','AS','AS','Generate request_uri value','','The Hub creates a short-lived, single-use request_uri that points at the stored PAR.','The redirect to the bank then carries only this reference, never the consent itself.',''],
+  ['4023','AS','TS','200 OK { "request_uri": "…" }','','The TPP receives the request_uri and how long it lasts.','The TPP must redirect the customer before it expires.','']
+ ]},
+ {name:'5. Start the authorisation code grant',sum:'The customer is redirected to their bank. The bank passes the request to the Hub, which validates it and returns an "interaction". The bank then fetches the consent so it can show it to the customer.',steps:[
+  ['5000','TS','TA','Send redirect','','The server gives the app the bank\'s authorisation URL, containing only client_id and request_uri.','',''],
+  ['5001','TA','LA','Follow redirect','','The app opens the LFI\'s authorisation endpoint, usually the bank\'s mobile app or web login (app-to-app on mobile).','This is a standard OpenID Connect request to the LFI.',''],
+  ['5002','LA','LB','Request authorization','','The bank app front end passes the incoming request to its back end.','',''],
+  ['5003','LB','LB','Prepare request','','The LFI back end collects the query parameters to forward to the Hub.','FAPI 2.0 says the request must contain only client_id and request_uri. The request_uri tells the Hub which PAR was staged in step 4000.',''],
+  ['5004','LB','AS','GET /auth','','The LFI forwards the authorisation request to the API Hub authorisation server.','The Hub is the authorisation server even though the customer is at the bank. The LFI handles login, the Hub handles authorisation.',''],
+  ['5005','AS','AS','Carry out OpenID Connect validation','','The Hub checks that the request_uri is valid, unexpired and matches the client_id, and points to a valid RAR.','',''],
+  ['5006','AS','AS','Create new interaction','','The Hub creates an "Interaction" object with an Interaction ID that tracks this authorisation attempt.','The interaction holds the state of the authorisation grant. The LFI uses its ID to report success or failure later.',''],
+  ['5007','AS','LB','400 Bad Request { … }','alt: Client validation error','If the client fails validation, the Hub returns 400.','The LFI cannot safely redirect back, because the redirect_uri cannot be trusted. The journey stops at the bank.',''],
+  ['5008','LA','U','Display error page','alt: Client validation error','The bank shows an error page. The authorisation code flow ends here.','',''],
+  ['5009','AS','LB','303 See Other','alt: Authorization request error','If the client is valid but the request is not (for example an expired request_uri), the Hub returns a redirect carrying an OAuth error.','Here the redirect_uri can be trusted, so the customer goes back to the TPP.',''],
+  ['5010','LB','LA','Send redirect','alt: Authorization request error','','',''],
+  ['5011','LA','U','Send redirect','alt: Authorization request error','','',''],
+  ['5012','U','TA','Follow redirect','alt: Authorization request error','The customer lands back on the TPP\'s redirect URI with the error.','',''],
+  ['5013','TA','U','Display error page','alt: Authorization request error','The TPP explains what went wrong. The authorisation code flow ends.','',''],
+  ['5014','AS','LB','200 OK { "interaction": { … } }','alt: Validation successful','On success, the Hub returns the interaction, including the OIDC parameters and any login_hint.','The LFI now knows the consent to show and, if login_hint was set, whose Emirates ID or trade licence to expect.',''],
+  ['5015','LB','CM','GET /consents/{consentId}','','The LFI fetches the full consent from the Hub\'s Consent Manager, using the ConsentId from the interaction.','The LFI needs the permissions, dates and any (encrypted) PII to build its consent confirmation screen.',''],
+  ['5016','CM','LB','200 OK { … }','','The consent object is returned.','',''],
+  ['5017','LB','LB','Retrieve private encryption key from keystore','opt: Decrypt PII and verify signature','The LFI loads the private key matching the public key the TPP encrypted with.','Shown for information only. Each LFI builds decryption to fit its own architecture and key rotation. It happens before login so PII can appear on the confirmation screen.',''],
+  ['5018','LB','LB','Decrypt login_hint JWE','opt: Emirates ID available in login_hint','The LFI decrypts the login_hint.','',''],
+  ['5019','LB','LB','Get kid from JWS','opt: Emirates ID available in login_hint','The LFI reads the key ID from the inner signed token to know which TPP key signed it.','',''],
+  ['5020','LB','JW','Get TPP JWKS','opt: TPP signing key not cached','If the TPP\'s public signing key is not cached, the LFI fetches it from the Trust Framework JWKS.','',''],
+  ['5021','JW','LB','Response','opt: TPP signing key not cached','','',''],
+  ['5022','LB','LB','Verify signature','opt: Emirates ID available in login_hint','The LFI confirms the identifier was signed by this TPP and not changed.','',''],
+  ['5023','LB','LB','Decrypt PersonalIdentifiableInformation JWE','opt: PII available in PersonalIdentifiableInformation','The same decryption, applied to PII inside the consent (for example debtor or creditor account details).','',''],
+  ['5024','LB','LB','Get kid from JWS','opt: PII available in PersonalIdentifiableInformation','','',''],
+  ['5025','LB','JW','Get TPP JWKS','opt: TPP signing key not cached','','',''],
+  ['5026','JW','LB','Response','opt: TPP signing key not cached','','',''],
+  ['5027','LB','LB','Verify signature','opt: PII available in PersonalIdentifiableInformation','','','']
+ ]},
+ {name:'6. Customer logs in and approves',sum:'The customer logs into the bank and approves (or rejects) the consent. The LFI writes the outcome to the Hub, then tells the Hub to finish or fail the interaction.',steps:[
+  ['6000','LA','LA','Authenticate user and authorise consent','','The bank app runs its normal strong login (biometrics, PIN, OTP).','The customer authenticates at the LFI, never at the TPP or the Hub. Their credentials stay with the bank.',''],
+  ['6001','LA','U','Do authentication and authorization journey','','The customer logs in, sees what the TPP asked for, chooses which accounts to share, and approves or declines.','This is the bank\'s consent screen. A good one can lift conversion considerably.','For the bank: keep it to one screen with clear permission wording and preselected eligible accounts.'],
+  ['6002','LA','LB','Authentication and authorization result','','The app sends the result (approved or not, and the accounts chosen) to the LFI back end.','',''],
+  ['6003','LB','CM','PATCH /consents/{consentId}','','The LFI updates the consent in the Hub with the accountIds, the new status (Authorised, or Rejected if declined) and the psuIdentifier (the Ozone term for the customer).','The Hub must always hold the true state of the consent. Other fields go in supplementaryInformation, as described in the Consent Manager spec.','For multi-user (for example corporate) approvals, the LFI includes the MultiAuthorisation object.'],
+  ['6004','CM','LB','204 No Content','','The Hub confirms the update.','',''],
+  ['6005','OCC','OC','POST /consents/event/patch','opt: Emit patch consent event','Optionally, the Hub sends the LFI an event that the consent changed.','Useful for LFIs that keep a read-only mirror for their own channels, for example a "connected apps" screen.',''],
+  ['6006','OC','OCC','200 OK','opt: Emit patch consent event','','',''],
+  ['6007','LB','AS','POST /auth/{interactionId}/doFail','alt: PSU does not authorise consent','If the customer declined or an error occurred, the LFI marks the interaction as failed.','The Hub will redirect back to the TPP with an OAuth error rather than a code.',''],
+  ['6008','LB','AS','POST /auth/{interactionId}/doConfirm','alt: PSU authorises consent','If the customer approved, the LFI confirms the interaction.','The Hub updates the interaction and creates a one-time authorisation code for the TPP.',''],
+  ['6009','AS','LB','303 See Other','','The Hub returns the redirect to the TPP\'s redirect_uri, carrying either the code or an error.','',''],
+  ['6010','LB','LA','Send redirect','','The LFI passes the redirect to the app.','FAPI 2.0 requires this redirect to use HTTP 303 See Other.',''],
+  ['6011','LA','TA','Send redirect','','The bank app hands the customer back to the TPP app.','',''],
+ ]},
+ {name:'7. Get the access token',sum:'The TPP exchanges the authorisation code for an access token, which only the API Hub issues.',steps:[
+  ['7000','TA','U','Display OAuth error page','alt: Consent not authorised or error','If an error came back, the app tells the customer and stops.','',''],
+  ['7001','TA','TS','Authorization Code','alt: Consent is authorised','The app passes the one-time code to its server.','',''],
+  ['7002','TS','AS','POST /token','','The TPP server swaps the code for tokens using the standard OIDC authorisation code grant with the FAPI 2.0 requirements: mTLS, private_key_jwt client authentication and the PKCE code_verifier.','The code alone is useless to an attacker without the TPP\'s certificate and keys.','Check the Authorization Endpoints spec for the exact parameters.'],
+  ['7003','AS','TS','200 OK { "access_token": "…" }','','The Hub returns an access token, bound to the TPP\'s certificate and tied to this consent, plus usually a refresh token.','Only the Hub issues tokens. LFIs never do.','']
+ ]},
+ {name:'8. Read the account data',sum:'Each data call goes through the Hub. The Hub checks the consent every time, then calls the LFI\'s Ozone Connect for the data.',steps:[
+  ['8000','TS','RS','GET /accounts','','The TPP calls the API Hub resource server with the access token, over mTLS, with the required FAPI headers.','This is the first real data call. Note the host is the Hub (rs1.{lfi}.…apihub.openfinance.ae), not the bank.','Always send a fresh UUIDv4 x-fapi-interaction-id for traceability.'],
+  ['8001','RS','CM','GET /consents/{consentId}','','The Hub looks up the consent behind the token.','',''],
+  ['8002','CM','RS','200 OK { … }','','','',''],
+  ['8003','RS','RS','Validate consent','','The Hub checks the consent is Authorised and not expired or revoked, and that it covers this endpoint and these accounts.','Validation happens on every request, which is why revoking at the TPP or the LFI takes effect straight away.',''],
+  ['8004','RS','OCC','GET /accounts','','Once the checks pass, the Hub forwards the call internally.','The Hub has already validated, so the LFI trusts it and does not re-check the consent.',''],
+  ['8005','OCC','OC','GET /accounts','','The Hub calls the LFI\'s Ozone Connect accounts endpoint, passing the consent context (accountIds, permissions).','For the bank, this is the endpoint you build and run, defined in the Ozone Connect Bank Data Sharing spec.','The LFI must meet the Nebras response-time and availability policies on this endpoint.'],
+  ['8006','OC','OCC','200 OK { … }','','The LFI returns the account data, read from its core banking or back-end systems.','',''],
+  ['8007','OCC','RS','200 OK { … }','','','',''],
+  ['8008','RS','TS','200 OK { … }','','The Hub returns the data to the TPP in the standard v2.1 Account Information format.','The Hub maps between the TPP-facing standard and Ozone Connect, so TPPs see one format for every bank.',''],
+  ['8009','TS','TA','Account details','','','',''],
+  ['8010','TA','U','Account details','','The customer sees their linked account in the TPP app.','The journey is complete. The same consent covers further calls (balances, transactions and so on) until it expires or is revoked.','']
+ ]}
+ ]
+};
+
+/* ---------- Payloads for the example, built from Nebras api-specs (main, Dec 2026) ----------
+   Shapes come from the OpenAPI schemas; values are placeholders. s = spec file, pair = the matching request/response step. */
+const SPEC={
+ auth:'standards/v2.1-errata3/uae-authorization-endpoints-openapi.yaml',
+ ais:'standards/v2.1/uae-account-information-openapi.yaml (/open-finance/account-information/v2.1)',
+ as:'api-hub/v2.1.x/uae-api-hub-authorisation-server-openapi.yaml (v2.1.2)',
+ cm:'api-hub/v2.1.x/uae-api-hub-consent-manager-openapi.yaml (v2.1.10)',
+ ce:'ozone-connect/v2.1.x/uae-ozone-connect-consent-events-actions-openapi.yaml (v2.1.7)',
+ ds:'ozone-connect/v2.1.x/uae-ozone-connect-bank-data-sharing-openapi.yaml (v2.1.11)'
+};
+const O3=`o3-provider-id: <provider id>
+o3-aspsp-id: <LFI id>
+o3-caller-org-id: <TPP organisation id>
+o3-caller-client-id: <TPP client id>
+o3-caller-software-statement-id: <software statement id>
+o3-api-uri: <TPP-facing API path called>
+o3-api-operation: <operation>
+o3-consent-id: <ConsentId>
+o3-ozone-interaction-id: <Hub interaction id>
+o3-caller-interaction-id: <x-fapi-interaction-id from the TPP>   (optional)
+o3-psu-identifier: <base64 psuIdentifiers>                       (optional here)`;
+const CONSENT_RECORD=`{
+  "data": {
+    "id": "<ConsentId>",
+    "consentType": "urn:openfinanceuae:account-access-consent:v2.1",
+    "request": { … the original RAR … },
+    "requestHeaders": { … },
+    "consentBody": {
+      "Data": {
+        "ConsentId": "<ConsentId>",
+        "Status": "AwaitingAuthorization",
+        "Permissions": ["ReadAccountsBasic", "ReadAccountsDetail", "ReadBalances", "ReadTransactionsDetail"],
+        "ExpirationDateTime": "2027-12-06T10:00:00+04:00",
+        "OpenFinanceBilling": { "UserType": "Retail", "Purpose": "AccountAggregation" }
+      }
+    },
+    "tpp": {
+      "clientId": "<clientId>", "tppId": "<tppId>", "tppName": "<TPP name>",
+      "softwareStatementId": "<ssid>", "decodedSsa": { … }, "orgId": "<orgId>"
+    }
+  },
+  "meta": {}
+}`;
+const PAY={
+ '2003':{s:'Trust Framework directory (public, no auth). Not in api-specs.',pair:'2004',b:[['HTTP request',`GET https://data.directory.openfinance.ae/participants
+Accept: application/json`]]},
+ '2004':{s:'Trust Framework directory. Shape from the live production directory.',pair:'2003',b:[['Response body (one organisation, trimmed)',`[
+  {
+    "OrganisationId": "<uuid>",
+    "OrganisationName": "<Bank name>",
+    "Status": "Active",
+    "AuthorisationServers": [
+      {
+        "CustomerFriendlyName": "<Bank-Server-Retail>",
+        "OpenIDDiscoveryDocument": "https://auth1.<lfi>.prod.apihub.openfinance.ae/.well-known/openid-configuration",
+        "Status": "Active",
+        "Flags": { "AccountType": ["Retail"] },
+        "ApiResources": [
+          {
+            "ApiFamilyType": "<account information family>",
+            "ApiVersion": "2.1",
+            "Status": "Active",
+            "ApiDiscoveryEndpoints": [
+              { "ApiEndpoint": "https://rs1.<lfi>.prod.apihub.openfinance.ae/open-finance/account-information/v2.1/accounts" }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]`]],n:'Only use a server where the organisation, the server and the ApiResource are all Status "Active".'},
+ '2006':{s:'OpenID Connect Discovery 1.0 (standard). Not in api-specs.',pair:'2007',b:[['HTTP request',`GET https://auth1.<lfi>.prod.apihub.openfinance.ae/.well-known/openid-configuration`]]},
+ '2007':{s:'OpenID Connect Discovery 1.0. Standard metadata names; the values are the Hub\'s.',pair:'2006',b:[['Response body (key fields)',`{
+  "issuer": "https://auth1.<lfi>.prod.apihub.openfinance.ae",
+  "pushed_authorization_request_endpoint": "<PAR URL>",
+  "authorization_endpoint": "<LFI authorisation URL>",
+  "token_endpoint": "<token URL>",
+  "jwks_uri": "<JWKS URL>",
+  "response_types_supported": ["code"],
+  "token_endpoint_auth_methods_supported": ["private_key_jwt"],
+  "code_challenge_methods_supported": ["S256"],
+  "scopes_supported": ["openid", "accounts", …]
+}`]],n:'Always read URLs from this document; do not hard-code them.'},
+ '3000':{s:SPEC.auth+'. AEAccountAccessConsent inside authorization_details.',b:[['Consent object (v2.1 account access)',`{
+  "ConsentId": "<v4 UUID generated by the TPP>",
+  "BaseConsentId": "<earlier ConsentId>",                 (optional: re-consent / renewal)
+  "Permissions": ["ReadAccountsBasic", "ReadAccountsDetail", "ReadBalances", "ReadTransactionsDetail"],
+  "ExpirationDateTime": "2027-12-06T10:00:00+04:00",
+  "FromDate": "2026-06-01",                               (optional: transaction window)
+  "ToDate": "2026-12-06",                                 (optional)
+  "AccountType": ["Retail"],                              (optional)
+  "AccountSubType": ["CurrentAccount"],                   (optional)
+  "OnBehalfOf": { … },                                    (optional)
+  "OpenFinanceBilling": {
+    "UserType": "Retail",
+    "Purpose": "AccountAggregation"
+  }
+}`]],n:'Required: ConsentId, Permissions, ExpirationDateTime, OpenFinanceBilling. Check the full Permissions enum in the spec.'},
+ '3001':{s:'JWKS (RFC 7517). URL from the LFI\'s discovery jwks_uri / Trust Framework.',pair:'3002',b:[['HTTP request',`GET <LFI jwks_uri>`]]},
+ '3002':{s:'RFC 7517 JSON Web Key Set.',pair:'3001',b:[['Response body',`{
+  "keys": [
+    { "kty": "RSA", "use": "enc", "kid": "<encryption key id>", "alg": "RSA-OAEP-256", "n": "…", "e": "AQAB" },
+    { "kty": "RSA", "use": "sig", "kid": "<signing key id>", "n": "…", "e": "AQAB" }
+  ]
+}`]],n:'Encrypt with the key whose "use" is "enc".'},
+ '3005':{s:'Illustrative. The PII field names are in '+SPEC.auth+'.',b:[['Consent with encrypted PII (shape)',`"consent": {
+  "ConsentId": "<uuid>",
+  …,
+  "PersonalIdentifiableInformation": "eyJhbGciOiJSU0EtT0FFUC0yNTYi…<JWE>"
+}`]]},
+ '3006':{s:SPEC.auth,b:[['authorization_details (the RAR)',`"authorization_details": [
+  {
+    "type": "urn:openfinanceuae:account-access-consent:v2.1",
+    "consent": { … the consent object from step 3000 … },
+    "subscription": {                                   (optional: event webhooks)
+      "Webhook": { "Url": "https://tpp.example/webhooks", "IsActive": true }
+    }
+  }
+]`]],n:'Only one RAR is allowed per PAR at v2.1.'},
+ '3007':{s:SPEC.auth+'. Request object (decoded JWT payload).',b:[['Request object: JWT claims (signed with the TPP signing key)',`{
+  "iss": "<client_id>",
+  "aud": "<Hub issuer>",
+  "exp": 1765004700,
+  "nbf": 1765004400,
+  "client_id": "<client_id>",
+  "response_type": "code",
+  "redirect_uri": "https://tpp.example/callback",
+  "scope": "openid accounts",
+  "state": "<random>",
+  "nonce": "<random>",
+  "code_challenge": "<base64url(SHA256(code_verifier))>",
+  "code_challenge_method": "S256",
+  "authorization_details": [ … step 3006 … ]
+}`]]},
+ '3010':{s:SPEC.auth+' (login_hint claim).',b:[['Request object with login_hint',`{
+  …,
+  "login_hint": "eyJhbGciOiJSU0EtT0FFUC0yNTYi…<JWE of signed Emirates ID / Trade Licence>",
+  …
+}`]]},
+ '4000':{s:SPEC.auth,pair:'4023',b:[['HTTP request',`POST <pushed_authorization_request_endpoint>
+Content-Type: application/x-www-form-urlencoded
+(mTLS with the TPP transport certificate)
+
+client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+&client_assertion=<JWT signed with TPP key: iss=sub=client_id, aud=Hub>
+&request=<signed request object from step 3007>`]],n:'All three form fields are required.'},
+ '4002':{s:SPEC.auth+' (OAuthErrorResponse).',b:[['Response body',`HTTP/1.1 400 Bad Request
+{
+  "error": "invalid_client",
+  "error_description": "<reason>"
+}`]],n:'Possible error values: invalid_request, invalid_client, invalid_grant, unauthorized_client, unsupported_grant_type, invalid_scope.'},
+ '4009':{s:SPEC.ce,pair:'4010',b:[['HTTP request',`POST /consent/action/validate
+Content-Type: application/json
+`+O3],['Request body',`{
+  "id": "<ConsentId>",
+  "consentType": "urn:openfinanceuae:account-access-consent:v2.1",
+  "request": { … RAR … },
+  "requestHeaders": { … },
+  "consentBody": { "Data": { … } },
+  "tpp": { "clientId": "…", "tppId": "…", "tppName": "…", "softwareStatementId": "…", "decodedSsa": {}, "orgId": "…" }
+}`]],n:'The spec path is /consent/action/validate (singular "consent"). The diagram\'s /consents/… label differs, so build to the spec.'},
+ '4010':{s:SPEC.ce,pair:'4009',b:[['Response body',`HTTP/1.1 200 OK
+{
+  "data": {
+    "status": "valid",
+    "code": "<code>",              (used when rejecting)
+    "description": "<reason>"
+  },
+  "meta": {}
+}`]],n:'Return status "invalid" with a code and description to reject the consent.'},
+ '4013':{s:SPEC.auth,b:[['Response body',`HTTP/1.1 400 Bad Request
+{ "error": "invalid_request", "error_description": "<which consent field failed>" }`]]},
+ '4018':{s:SPEC.ce,pair:'4019',b:[['HTTP request',`POST /consent/event/post
+Content-Type: application/json
+`+O3],['Request body',`{ "id": "<ConsentId>", "consentType": "…", "request": {…}, "requestHeaders": {…},
+  "consentBody": { "Data": { …, "Status": "AwaitingAuthorization" } }, "tpp": {…} }`]],n:'Spec path: /consent/event/{operation}, where operation is post or patch.'},
+ '4019':{s:SPEC.ce,pair:'4018',b:[['Response',`HTTP/1.1 204 No Content`]],n:'The spec returns 204 with no body. The diagram shows 200 OK.'},
+ '4023':{s:SPEC.auth,pair:'4000',b:[['Response body',`HTTP/1.1 200 OK
+{
+  "request_uri": "urn:ietf:params:oauth:request_uri:<reference>",
+  "expires_in": 90
+}`]],n:'expires_in is in seconds; the value is set by the Hub. The request_uri is single-use.'},
+ '5000':{s:'FAPI 2.0 / RFC 9126.',b:[['Redirect URL handed to the app',`<authorization_endpoint from discovery>
+  ?client_id=<client_id>
+  &request_uri=urn:ietf:params:oauth:request_uri:<reference>`]],n:'Only these two parameters may be sent.'},
+ '5004':{s:SPEC.as,pair:'5014',b:[['HTTP request (LFI → Hub, mTLS)',`GET /auth?client_id=<client_id>&request_uri=urn:ietf:params:oauth:request_uri:<reference>`]],n:'The LFI forwards the query string it received from the TPP redirect, unchanged.'},
+ '5007':{s:SPEC.as,b:[['Response',`HTTP/1.1 400 Bad Request
+{ "error": "invalid_client", "error_description": "<reason>" }   (non-redirectable: show an error page)`]]},
+ '5009':{s:SPEC.as,b:[['Response',`HTTP/1.1 303 See Other
+Location: https://tpp.example/callback?error=invalid_request&error_description=<…>&state=<state>`]]},
+ '5014':{s:SPEC.as,pair:'5004',b:[['Response body',`HTTP/1.1 200 OK
+{
+  "interaction": {
+    "interactionId": "<interactionId>",
+    "params": {
+      "client_id": "<client_id>",
+      "response_type": "code",
+      "scope": "openid accounts",
+      "request": "<request object>",
+      "claims": {},
+      "login_hint": "<JWE, if the TPP sent one>"
+    },
+    "status": "<status>",
+    "consentId": "<ConsentId>",
+    "consentIdsList": ["<ConsentId>"]
+  },
+  "tpp": {
+    "clientId": "…", "tppId": "…", "tppName": "<shown on the consent screen>",
+    "softwareStatementId": "…",
+    "decodedSsa": { "client_name": "…", "logo_uri": "…", "redirect_uris": ["…"], "jwks_uri": "…" },
+    "orgId": "…"
+  }
+}`]],n:'Use tppName / decodedSsa.client_name and logo_uri on the bank\'s consent screen.'},
+ '5015':{s:SPEC.cm,pair:'5016',b:[['HTTP request',`GET /consents/<ConsentId>
+(mTLS, LFI credentials)`]]},
+ '5016':{s:SPEC.cm,pair:'5015',b:[['Response body',CONSENT_RECORD]]},
+ '6003':{s:SPEC.cm,pair:'6004',b:[['HTTP request',`PATCH /consents/<ConsentId>
+Content-Type: application/json`],['Request body (customer approved)',`{
+  "status": "Authorized",
+  "psuIdentifiers": { "userId": "<bank's internal customer id>" },
+  "accountIds": ["<accountId-1>", "<accountId-2>"],
+  "authorizationChannel": "App",
+  "supplementaryInformation": { … }                 (optional)
+}`],['Request body (customer declined)',`{
+  "status": "Rejected"
+}`]],n:'The spelling is "Authorized" (US). accountIds are the LFI\'s own ids; the Hub passes them back on every data call.'},
+ '6004':{s:SPEC.cm,pair:'6003',b:[['Response',`HTTP/1.1 204 No Content`]]},
+ '6005':{s:SPEC.ce,pair:'6006',b:[['HTTP request',`POST /consent/event/patch
+Content-Type: application/json
+`+O3],['Request body',`{ "id": "<ConsentId>", …, "consentBody": { "Data": { …, "Status": "Authorized" } }, … }`]]},
+ '6006':{s:SPEC.ce,pair:'6005',b:[['Response',`HTTP/1.1 204 No Content`]]},
+ '6007':{s:SPEC.as,pair:'6009',b:[['HTTP request',`POST /auth/<interactionId>/doFail
+Content-Type: application/x-www-form-urlencoded
+
+error=access_denied
+&error_description=User%20declined%20consent`]]},
+ '6008':{s:SPEC.as,pair:'6009',b:[['HTTP request',`POST /auth/<interactionId>/doConfirm
+Content-Type: application/x-www-form-urlencoded
+
+(body optional: extra ID Token claims; token lifetime controls are not supported in the UAE)`]]},
+ '6009':{s:SPEC.as,b:[['Response (after doConfirm)',`HTTP/1.1 303 See Other
+Location: https://tpp.example/callback?code=<authorization code>&state=<state>&iss=<Hub issuer>`],['Response (after doFail)',`HTTP/1.1 303 See Other
+Location: https://tpp.example/callback?error=access_denied&state=<state>&iss=<Hub issuer>`]],n:'The exact Location parameters come from the Hub. The LFI passes the redirect on unchanged.'},
+ '7002':{s:SPEC.auth,pair:'7003',b:[['HTTP request',`POST <token_endpoint>
+Content-Type: application/x-www-form-urlencoded
+(mTLS with the TPP transport certificate)
+
+grant_type=authorization_code
+&code=<code from step 6009>
+&redirect_uri=https://tpp.example/callback
+&code_verifier=<PKCE verifier from step 3007>
+&client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+&client_assertion=<signed client JWT>`]]},
+ '7003':{s:SPEC.auth,pair:'7002',b:[['Response body',`HTTP/1.1 200 OK
+{
+  "access_token": "<access token>",
+  "token_type": "Bearer",
+  "expires_in": 600,
+  "refresh_token": "<refresh token>",        (where issued)
+  "id_token": "<ID token>",                  (where applicable)
+  "authorization_details": [
+    {
+      "type": "urn:openfinanceuae:account-access-consent:v2.1",
+      "consent": {
+        "Data": {
+          "ConsentId": "<ConsentId>",
+          "Status": "Authorized",
+          "CreationDateTime": "…", "StatusUpdateDateTime": "…",
+          "Permissions": [ … ], "ExpirationDateTime": "…",
+          "OpenFinanceBilling": { "UserType": "Retail", "Purpose": "AccountAggregation" }
+        },
+        "Links": { "Self": "…" }
+      }
+    }
+  ]
+}`]],n:'The authorization_details in the token response let the TPP confirm the consent status without a separate call.'},
+ '8000':{s:SPEC.ais,pair:'8008',b:[['HTTP request',`GET https://rs1.<lfi>.prod.apihub.openfinance.ae/open-finance/account-information/v2.1/accounts
+Authorization: Bearer <access_token>
+x-fapi-interaction-id: <new UUIDv4>
+x-fapi-auth-date: Sun, 06 Dec 2026 08:00:00 GMT      (when the customer last logged in to the TPP)
+x-fapi-customer-ip-address: <customer IP>             (if the customer is present)
+x-customer-user-agent: <customer device UA>           (if the customer is present)
+(mTLS with the TPP transport certificate)`]],n:'Authorization is required; the x-fapi-* headers are optional but strongly recommended. x-fapi-interaction-id is the trace id for support tickets.'},
+ '8001':{s:SPEC.cm,pair:'8002',b:[['HTTP request (internal)',`GET /consents/<ConsentId>`]]},
+ '8002':{s:SPEC.cm,pair:'8001',b:[['Response body',CONSENT_RECORD.replace('AwaitingAuthorization','Authorized')]]},
+ '8005':{s:SPEC.ds,pair:'8006',b:[['HTTP request (Hub → LFI Ozone Connect)',`GET /accounts?accountIds=<accountId-1>,<accountId-2>&page=1&page-size=100
+`+O3.replace('(optional here)','(required here)')]],n:'Required here: accountIds, page, page-size and o3-psu-identifier. The LFI returns only these accounts and does not re-check the consent.'},
+ '8006':{s:SPEC.ds,pair:'8005',b:[['Response body (Ozone Connect: camelCase)',`HTTP/1.1 200 OK
+{
+  "data": [
+    {
+      "id": "<accountId-1>",
+      "accountType": "Retail",
+      "accountSubType": "CurrentAccount",
+      "currency": "AED",
+      "status": "Active",
+      "accountHolderName": "<name>",
+      "servicer": { "schemeName": "BICFI", "identification": "<BIC>" },
+      "accountNumbers": [ { "schemeName": "IBAN", "identification": "AE07…", "name": "<name>" } ],
+      "product": { "id": "<productId>", "productName": "<product>", "bundleName": "<bundle>" }
+    }
+  ],
+  "meta": { … }
+}`]]},
+ '8008':{s:SPEC.ais,pair:'8000',b:[['Response body (TPP-facing standard: PascalCase)',`HTTP/1.1 200 OK
+x-fapi-interaction-id: <echoed>
+{
+  "Data": {
+    "Account": [
+      {
+        "AccountId": "<accountId-1>",
+        "Status": "Active",
+        "StatusUpdateDateTime": "2026-12-06T10:00:00+04:00",
+        "Currency": "AED",
+        "AccountType": "Retail",
+        "AccountSubType": "CurrentAccount",
+        "AccountHolderName": "<name>",
+        "AccountIdentifiers": [ { "SchemeName": "IBAN", "Identification": "AE07…", "Name": "<name>" } ],
+        "Servicer": { "SchemeName": "BICFI", "Identification": "<BIC>" },
+        "IsShariaCompliant": true
+      }
+    ]
+  },
+  "Links": { "Self": "…/accounts" },
+  "Meta": { "TotalPages": 1 }
+}`]],n:'Compare with step 8006: the Hub turns the LFI\'s camelCase Ozone Connect response into the PascalCase v2.1 standard.'}
+};
+UAE.stages.forEach(st=>st.steps.forEach(s=>{const p=PAY[s[0]];if(p)s[8]=p}));
+
+/* ---------- state ---------- */
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let LIB=[UAE];
+try{const s=JSON.parse(localStorage.getItem('seqx-lib')||'[]');if(Array.isArray(s))LIB=LIB.concat(s.filter(d=>d&&d.stages))}catch(e){}
+let D, FLAT=[], cur=0, SAMPLE=null, IMG=null;
+const saveLib=()=>{try{localStorage.setItem('seqx-lib',JSON.stringify(LIB.slice(1)))}catch(e){}};
+
+function load(i){
+  D=LIB[i]; FLAT=[];
+  D.stages.forEach((st,si)=>st.steps.forEach(s=>FLAT.push({si,n:s[0],from:s[1],to:s[2],label:s[3],block:s[4]||'',e:s[5]||'',w:s[6]||'',t:s[7]||'',p:normPay(s[8])})));
+  $('#srcNote').textContent=D.source||'';
+  runChecks(); SIDE=null; renderBuild(); if(!$('#vCheck').hidden)renderCheck();
+  let start=0;try{const k=+localStorage.getItem('seqx-pos-'+D.id);if(k>=0&&k<FLAT.length)start=k}catch(e){}
+  renderIdx(); go(start);
+}
+function normPay(p){
+  if(!p)return null;
+  if(typeof p==='string')return p.trim()?{s:'',ai:1,b:[['Illustrative payload',p]]}:null;
+  if(Array.isArray(p.b))return p;
+  if(typeof p==='object'){const b=[];if(p.request)b.push(['Request',String(p.request)]);if(p.response)b.push(['Response',String(p.response)]);return b.length?{s:'',ai:1,b}:null}
+  return null;
+}
+const actor=id=>D.actors.find(a=>a[0]===id)||[id,id,''];
+const isResp=s=>/^(\d{3}\b|response|error response|array<|validation response|event emitted|account details)/i.test(s.label);
+
+function go(i){
+  cur=Math.max(0,Math.min(FLAT.length-1,i));
+  if(typeof popFor!=='undefined'&&popFor!==null)popFor=cur;
+  try{localStorage.setItem('seqx-pos-'+D.id,cur)}catch(e){}
+  renderCard(); renderChips(); draw(); markIdx(); ensureVisible();
+  $('#prev').disabled=cur===0; $('#next').disabled=cur===FLAT.length-1;
+  $('#pos').textContent=`Step ${cur+1} of ${FLAT.length}`;
+}
+
+function renderChips(){
+  const si=FLAT[cur].si;
+  $('#chips').innerHTML=D.stages.map((st,i)=>`<button class="chip${i===si?' on':''}" role="tab" aria-selected="${i===si}" data-st="${i}">${esc(st.name)}</button>`).join('');
+  const on=$('#chips .on'); on&&on.scrollIntoView({block:'nearest',inline:'nearest'});
+}
+$('#chips').addEventListener('click',e=>{const b=e.target.closest('[data-st]');if(b)go(FLAT.findIndex(s=>s.si===+b.dataset.st))});
+
+function renderCard(){
+  const s=FLAT[cur], A=actor(s.from), B=actor(s.to), st=D.stages[s.si];
+  const kind=s.from===s.to?'Internal step':isResp(s)?'Response':'Request';
+  const route=s.from===s.to?`<b>${esc(A[1])}</b> <span>(${esc(A[2])})</span> does this internally`:`<b>${esc(A[1])}</b> (${esc(A[2])}) → <b>${esc(B[1])}</b> (${esc(B[2])})`;
+  const lbl=/^(GET|POST|PATCH|PUT|DELETE)\s/.test(s.label)||/^\d{3}\b/.test(s.label)?`<code>${esc(s.label)}</code>`:esc(s.label);
+  $('#card').innerHTML=`
+   <div class="meta"><span class="num">${esc(s.n)}</span><span class="tag">${kind}</span>${s.block?`<span class="tag">${esc(s.block)}</span>`:''}</div>
+   <h2>${lbl}</h2>
+   <div class="route">${route}</div>
+   <div class="blk">
+    <h3>What happens</h3><p>${esc(s.e||'This message just carries the previous step\'s result back along the chain. Nothing new happens here.')}</p>
+    ${s.w?`<h3>Why it matters</h3><p>${esc(s.w)}</p>`:''}
+    ${s.block?`<h3>Condition</h3><p>${esc(blockText(s.block))}</p>`:''}
+   </div>
+   ${s.t?`<div class="tip"><b>Watch out</b>${esc(s.t)}</div>`:''}
+   ${payHtml(s)}
+   ${specHtml(cur)}
+   <div class="stagebox"><b style="color:var(--ink)">${esc(st.name)}.</b> ${esc(st.sum||'')}</div>
+   <div class="ask" id="askBox" hidden>
+     <form id="askForm"><input id="askQ" placeholder="Ask Claude about this step…" aria-label="Question about this step"><button class="pri">Ask</button></form>
+     <div class="answer" id="ans"></div>
+   </div>`;
+  $('#askBox').hidden=!SAMPLE;
+}
+function payHtml(s){
+  const p=s.p;
+  if(!p)return `<section class="pay none"><h3>Payload</h3><p>${s.from===s.to?'This is an internal step, so nothing is sent over the wire.':'No payload is listed for this message. It usually just passes on the payload of the step before or after it.'}</p></section>`;
+  const kind=s.from===s.to?'Internal data':isResp(s)?'Response':'Request';
+  const pi=p.pair?FLAT.findIndex(x=>x.n===p.pair):-1;
+  return `<section class="pay"><div class="payhead"><h3>${kind} payload</h3>${p.ai?'<span class="tag warn">Illustrative, generated by Claude</span>':'<span class="tag">From the spec schema</span>'}</div>
+   ${p.b.map((b,k)=>`<div class="code"><div class="cbar"><span>${esc(b[0])}</span><button type="button" class="copy" data-k="${k}">Copy</button></div><pre><code>${esc(b[1])}</code></pre></div>`).join('')}
+   ${p.n?`<p class="pnote">${esc(p.n)}</p>`:''}
+   <div class="pfoot">${p.s?`<span>Source: <code>${esc(p.s)}</code></span>`:''}${pi>=0?`<button type="button" class="pairbtn" data-i="${pi}">${FLAT[pi]&&isResp(FLAT[pi])?'See the response':'See the request'} · step ${esc(p.pair)} →</button>`:''}</div>
+  </section>`;
+}
+$('#card').addEventListener('click',async e=>{
+  const pb=e.target.closest('.pairbtn'); if(pb){go(+pb.dataset.i);return}
+  const c=e.target.closest('.copy'); if(!c)return;
+  const txt=FLAT[cur].p.b[+c.dataset.k][1];
+  try{await navigator.clipboard.writeText(txt);c.textContent='Copied'}catch(err){
+    const r=document.createRange();r.selectNodeContents(c.closest('.code').querySelector('code'));const sel=getSelection();sel.removeAllRanges();sel.addRange(r);c.textContent='Selected, press Ctrl+C'}
+  setTimeout(()=>c.textContent='Copy',1600);
+});
+function blockText(b){
+  const m=b.match(/^(opt|alt|loop|par)\s*:\s*(.*)$/i);
+  if(!m)return `Part of the group “${b}”.`;
+  const k=m[1].toLowerCase();
+  return k==='opt'?`Optional block: this happens only when “${m[2]}”.`:k==='alt'?`Alternative path: this branch runs only when “${m[2]}”. The other branches are skipped.`:k==='loop'?`Repeats while “${m[2]}”.`:`Runs in parallel: ${m[2]}`;
+}
+
+function renderIdx(filter=''){
+  const q=filter.trim().toLowerCase(); let html='', last=-1;
+  FLAT.forEach((s,i)=>{
+    const hay=(s.n+' '+s.label+' '+actor(s.from)[1]+' '+actor(s.to)[1]+' '+s.e).toLowerCase();
+    if(q&&!hay.includes(q))return;
+    if(s.si!==last){html+=`<div class="sh">${esc(D.stages[s.si].name)}</div>`;last=s.si}
+    const who=s.from===s.to?actor(s.from)[1]:`${actor(s.from)[1]} → ${actor(s.to)[1]}`;
+    html+=`<button data-i="${i}"><span class="n">${esc(s.n)}</span><span>${esc(s.label)}${s.p?' <span class="pmark" title="Has payload">{ }</span>':''}<span class="w">${esc(who)}</span></span></button>`;
+  });
+  $('#idx').innerHTML=html||'<p style="padding:12px;color:var(--mute)">No steps match.</p>'; markIdx();
+}
+function markIdx(){
+  document.querySelectorAll('#idx button.on').forEach(b=>b.classList.remove('on'));
+  const b=document.querySelector(`#idx button[data-i="${cur}"]`);
+  if(b){b.classList.add('on');const box=$('#idx'),r=b.offsetTop-box.offsetTop;if(r<box.scrollTop+30||r>box.scrollTop+box.clientHeight-60)box.scrollTop=r-box.clientHeight/3}
+}
+$('#idx').addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(b)go(+b.dataset.i)});
+$('#q').addEventListener('input',e=>renderIdx(e.target.value));
+$('#prev').onclick=()=>go(cur-1); $('#next').onclick=()=>go(cur+1);
+document.addEventListener('keydown',e=>{if(e.target.matches('input,textarea,select')||$('#dlg').open)return;if(e.key==='ArrowRight'||e.key==='j'){go(cur+1);e.preventDefault()}if(e.key==='ArrowLeft'||e.key==='k'){go(cur-1);e.preventDefault()}});
+
+/* ---------- interactive swimlane drawing ---------- */
+const fig=$('#fig'), sc=$('#scroller'), hdr=$('#hdr'), body=$('#body'), pop=$('#pop');
+let focusActor=null, popFor=null, popActor=null;
+const ROLE={U:'The customer (PSU). Owns the accounts, gives consent and logs in at the bank.',TA:'The TPP\'s mobile or web app that the customer uses.',TS:'The TPP\'s back end. Holds certificates and keys and makes every call to the API Hub.',OD:'Publishes the OpenID Connect discovery document (all endpoint URLs and keys) for each LFI on the Hub.',AS:'The API Hub\'s OAuth/OIDC authorisation server. Takes PARs, validates /auth, runs the interaction and issues every token.',RS:'The API Hub\'s TPP-facing gateway (rs1.*). Checks the token and consent on every call, then proxies to the LFI.',CM:'The API Hub\'s consent store: the single source of truth for every consent and its status.',OCC:'The Hub\'s client that calls the LFI\'s Ozone Connect endpoints.',LA:'The bank\'s app or web page where the customer logs in and approves the consent.',LB:'The bank\'s back end for the authorisation journey. Talks to the Hub\'s /auth, Consent Manager and doConfirm/doFail.',OC:'The bank\'s implementation of the Ozone Connect APIs that the Hub calls for data and consent events.',BS:'The bank\'s core and back-end systems behind Ozone Connect.',PA:'The Trust Framework directory of all participants and their endpoints.',JW:'The Trust Framework\'s JSON Web Key Sets: the public keys used for signing and encryption.'};
+const roleOf=id=>{const a=actor(id);return a[3]||(D.id==='uae-ais'?ROLE[id]:'')||''};
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const METH=/^(GET|POST|PUT|PATCH|DELETE)\s+(.*)$/;
+function lanesFor(){
+  const mode=$('#laneMode').value;
+  if(mode==='all')return D.actors.map(a=>a[0]);
+  const used=new Set(); D.stages[FLAT[cur].si].steps.forEach(s=>{used.add(s[1]);used.add(s[2])});
+  return D.actors.map(a=>a[0]).filter(id=>used.has(id));
+}
+function rowsFor(){
+  const whole=$('#laneMode').value==='all'; const out=[];
+  FLAT.forEach((s,i)=>{ if(!whole&&s.si!==FLAT[cur].si)return;
+    if(whole&&(i===0||FLAT[i-1].si!==s.si))out.push({stage:s.si});
+    out.push({i}); });
+  return out;
+}
+let GEOM={};
+function draw(){
+  if(!FLAT.length)return; GEOM={};
+  const ids=lanesFor(), cw=sc.clientWidth, narrow=cw<560, minCol=narrow?84:78, pad=12;
+  const W=Math.max(cw,ids.length*minCol+pad*2), colW=(W-pad*2)/ids.length, X=id=>pad+colW*(ids.indexOf(id)+.5);
+  const ink=css('--ink'),mute=css('--mute'),line=css('--line'),plane=css('--plane'),plane2=css('--plane2'),bg=css('--bg');
+  /* header */
+  let h=''; let gi=0;
+  while(gi<ids.length){const g=actor(ids[gi])[2];let gj=gi;while(gj+1<ids.length&&actor(ids[gj+1])[2]===g)gj++;
+    const x0=pad+colW*gi+2,w=colW*(gj-gi+1)-4;
+    h+=`<rect x="${x0}" y="4" width="${w}" height="20" fill="${plane}"/><text x="${x0+w/2}" y="18" text-anchor="middle" font-size="11.5" font-weight="600" fill="${ink}">${esc(fit(g,w,6.6))}</text>`;gi=gj+1;}
+  ids.forEach(id=>{const x=X(id),bw=colW-8,on=id===focusActor||id===FLAT[cur].from||id===FLAT[cur].to;
+    h+=`<g class="act" data-a="${esc(id)}" tabindex="0" role="button" aria-label="${esc(actor(id)[1])}: participant details"><title>${esc(actor(id)[1])}</title><rect x="${x-bw/2}" y="30" width="${bw}" height="30" rx="2" fill="${id===focusActor?'#ffe600':on?ink:bg}" stroke="${on||id===focusActor?ink:line}"/><text x="${x}" y="49" text-anchor="middle" font-size="${narrow?10.5:11.5}" font-weight="${on?600:500}" fill="${id===focusActor?'#141414':on?bg:ink}">${esc(fit(actor(id)[1],bw-6,narrow?6:6.6))}</text></g>`});
+  hdr.setAttribute('width',W);hdr.setAttribute('height',66);hdr.setAttribute('viewBox',`0 0 ${W} 66`);hdr.innerHTML=`<rect width="${W}" height="66" fill="${bg}"/>`+h+`<line x1="0" x2="${W}" y1="65.5" y2="65.5" stroke="${line}"/>`;
+  /* body rows */
+  const rows=rowsFor(), RH=narrow?36:38; let y=10; const placed=[]; let frag=null; const frags=[];
+  rows.forEach(r=>{
+    if(r.stage!==undefined){ if(frag){frags.push(frag);frag=null;y+=6} placed.push({stage:r.stage,y}); y+=34; return; }
+    const s=FLAT[r.i];
+    if(frag&&frag.block!==s.block){frags.push(frag);frag=null;y+=8}
+    if(s.block&&!frag){y+=20;frag={block:s.block,y0:y-18,ids:new Set()}}
+    if(frag){frag.ids.add(s.from);frag.ids.add(s.to);frag.y1=y+RH}
+    placed.push({i:r.i,y}); y+=RH;
+  });
+  if(frag)frags.push(frag);
+  const H=y+16; let b='';
+  ids.forEach(id=>{b+=`<line x1="${X(id)}" x2="${X(id)}" y1="0" y2="${H}" stroke="${id===focusActor?ink:line}" stroke-dasharray="${id===focusActor?'':'3 4'}" stroke-width="${id===focusActor?1.4:1}"/>`});
+  frags.forEach(f=>{const xs=[...f.ids].filter(id=>ids.includes(id)).map(X); if(!xs.length)return;
+    const x0=Math.max(2,Math.min(...xs)-colW*.46), x1=Math.min(W-2,Math.max(...xs)+colW*.46);
+    const m=f.block.match(/^(opt|alt|loop|par)\s*:\s*(.*)$/i), k=m?m[1]:'group', cond=m?m[2]:f.block;
+    const tw=Math.min(W-x0-6,Math.max(x1-x0-4,90),(k.length+cond.length+3)*6.4+16);
+    b+=`<rect x="${x0}" y="${f.y0}" width="${x1-x0}" height="${f.y1-f.y0+4}" fill="none" stroke="${mute}" stroke-width="1"/><path d="M${x0} ${f.y0} h${tw} v12 l-6 6 h-${tw-6}z" fill="${plane2}" stroke="${mute}"/><text x="${x0+6}" y="${f.y0+13}" font-size="11" fill="${ink}"><tspan font-weight="700">${esc(k)}</tspan> ${esc(fit(cond,tw-k.length*7-14,6.2))}</text>`});
+  placed.forEach(p=>{
+    if(p.stage!==undefined){b+=`<g class="stg" data-st="${p.stage}"><rect x="0" y="${p.y}" width="${W}" height="26" fill="${plane}"/><text x="${pad+4}" y="${p.y+17}" font-size="12.5" font-weight="700" fill="${ink}">${esc(D.stages[p.stage].name)}</text></g>`;return}
+    const s=FLAT[p.i], on=p.i===cur, inv=focusActor&&s.from!==focusActor&&s.to!==focusActor;
+    if(!ids.includes(s.from)||!ids.includes(s.to))return;
+    const op=inv?.22:1, col=on?ink:ink, yy=p.y+RH*.62, resp=isResp(s), mm=s.label.match(METH);
+    let g=`<g class="msg${on?' on':''}" data-i="${p.i}" tabindex="0" role="button" aria-label="Step ${esc(s.n)}: ${esc(actor(s.from)[1])} to ${esc(actor(s.to)[1])}, ${esc(s.label)}" opacity="${op}"><title>${esc(s.n+' · '+s.label)}</title>`;
+    g+=`<rect class="hit" x="0" y="${p.y}" width="${W}" height="${RH}" fill="${on?'#ffe600':'transparent'}" fill-opacity="${on?.35:0}"/>`;
+    let lx, anchor='middle', room;
+    if(s.from===s.to){const x=X(s.from),r=Math.min(colW*.38,34);
+      g+=`<path class="ln" d="M${x} ${yy-8} h${r} v14 h-${r-7}" fill="none" stroke="${col}" stroke-width="${on?2.4:1.3}"/><path d="M${x+1} ${yy+6} l8 -4.5 v9z" fill="${col}"/>`;
+      lx=x+r+6; anchor='start'; room=Math.min(W-lx-6,colW*2.6);
+    } else {const x1=X(s.from),x2=X(s.to),d=x2>x1?1:-1;
+      g+=`<line class="ln" x1="${x1}" y1="${yy}" x2="${x2-d*9}" y2="${yy}" stroke="${col}" stroke-width="${on?2.6:1.3}" stroke-dasharray="${resp?'6 4':''}"/><path d="M${x2} ${yy} l${-d*10} -5.5 v11z" fill="${col}"/>`;
+      lx=(x1+x2)/2; room=Math.max(Math.abs(x2-x1)-10,colW*1.7);
+    }
+    /* label: number + method pill + path */
+    const num=narrow?'':s.n+' ', fs=on?12.5:11.5, cw2=on?6.9:6.4;
+    let parts=[], wpx=0;
+    if(num){parts.push(['num',num]);wpx+=num.length*6}
+    if(mm){parts.push(['meth',mm[1]]);wpx+=mm[1].length*7+12;const rest=fit(mm[2],room-wpx-(s.p?22:0),cw2);parts.push(['txt',rest]);wpx+=rest.length*cw2}
+    else{const t=fit(s.label,room-wpx-(s.p?22:0),cw2);parts.push(['txt',t]);wpx+=t.length*cw2}
+    if(s.p){parts.push(['pay','{ }']);wpx+=24}
+    const ck=$('#marks').checked&&CHECK[p.i];if(ck&&ST[ck.st][0]){parts.push(['chk',ck.st]);wpx+=22}
+    let sx=anchor==='middle'?lx-wpx/2:lx; const ty=yy-6;
+    g+=`<rect x="${sx-3}" y="${ty-12}" width="${wpx+6}" height="16" fill="${on?'#ffe600':bg}" opacity="${on?1:.92}"/>`;
+    parts.forEach(([k,t])=>{
+      if(k==='num'){g+=`<text x="${sx}" y="${ty}" font-size="10.5" fill="${on?'#141414':mute}" font-family="JetBrains Mono,monospace">${esc(t)}</text>`;sx+=t.length*6}
+      else if(k==='meth'){const w=t.length*7+8;g+=`<rect x="${sx}" y="${ty-11}" width="${w}" height="14" rx="2" fill="${on?'#141414':ink}"/><text x="${sx+4}" y="${ty}" font-size="10" font-weight="700" fill="${on?'#ffe600':bg}" font-family="JetBrains Mono,monospace">${esc(t)}</text>`;sx+=w+4}
+      else if(k==='txt'){g+=`<text x="${sx}" y="${ty}" font-size="${fs}" font-weight="${on?700:500}" fill="${on?'#141414':ink}" ${mm?'font-family="JetBrains Mono,monospace"':''}>${esc(t)}</text>`;sx+=t.length*cw2}
+      else if(k==='chk'){const bad=t==='warn'||t==='bad',err=css('--err');g+=`<circle cx="${sx+11}" cy="${ty-4}" r="7.5" fill="${bad?err:bg}" stroke="${bad?err:t==='ext'?line:ink}" stroke-width="1.4" ${t==='none'?'stroke-dasharray="2 2"':''}/><text x="${sx+11}" y="${ty-0.5}" text-anchor="middle" font-size="10" font-weight="700" fill="${bad?'#fff':t==='ext'?mute:ink}">${ST[t][0]}</text>`;sx+=22}
+      else {g+=`<text x="${sx+6}" y="${ty}" font-size="10" fill="${on?'#141414':mute}" font-family="JetBrains Mono,monospace">{ }</text>`}
+    });
+    b+=g+'</g>';
+    GEOM[p.i]={y:p.y,h:RH};
+  });
+  body.setAttribute('width',W);body.setAttribute('height',H);body.setAttribute('viewBox',`0 0 ${W} ${H}`);body.innerHTML=b;
+  if(popFor!==null)placePop(); else if(popActor)placeActorPop();
+}
+function fit(t,w,cw){t=String(t);const max=Math.max(3,Math.floor(w/cw));return t.length>max?t.slice(0,max-1)+'…':t}
+function ensureVisible(){const g=GEOM[cur];if(!g)return;const top=g.y, vis=sc.clientHeight-66;
+  if(top<sc.scrollTop+10||top+g.h>sc.scrollTop+vis-10)sc.scrollTo({top:Math.max(0,top-vis/3),behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})}
+
+/* popovers */
+function openPop(i){popActor=null;popFor=i;go(i);}
+function closePop(){popFor=null;popActor=null;pop.hidden=true}
+function posPop(el){
+  if(!el){pop.hidden=true;return}
+  const fr=fig.getBoundingClientRect(), r=el.getBoundingClientRect();
+  pop.hidden=false; const pw=Math.min(380,fr.width-16); pop.style.width=pw+'px';
+  const ph=pop.offsetHeight;
+  let left=Math.min(Math.max(8,r.left-fr.left+r.width/2-pw/2),fr.width-pw-8);
+  let top=r.bottom-fr.top+6; if(top+ph>fr.height-8&&r.top-fr.top-ph-6>8)top=r.top-fr.top-ph-6;
+  pop.style.left=left+'px';pop.style.top=Math.max(8,Math.min(top,fr.height-ph-8))+'px';
+}
+function placePop(){
+  const s=FLAT[popFor]; if(!s){closePop();return}
+  const mm=s.label.match(METH), pb=s.p&&s.p.b[0], pi=s.p&&s.p.pair?FLAT.findIndex(x=>x.n===s.p.pair):-1;
+  pop.innerHTML=`<div class="ph"><span class="num">${esc(s.n)}</span><span class="pk">${s.from===s.to?'Internal':isResp(s)?'Response':'Request'}</span><button class="px" type="button" aria-label="Close">×</button></div>
+   <div class="pt">${mm?`<span class="meth">${esc(mm[1])}</span><code>${esc(mm[2])}</code>`:esc(s.label)}</div>
+   <div class="pr">${s.from===s.to?esc(actor(s.from)[1]):`${esc(actor(s.from)[1])} → ${esc(actor(s.to)[1])}`}</div>
+   ${s.e?`<p>${esc(s.e)}</p>`:''}
+   ${pb?`<div class="pcode"><div class="cbar"><span>${esc(pb[0])}</span><button type="button" class="pcopy">Copy</button></div><pre><code>${esc(pb[1])}</code></pre></div>`:''}
+   <div class="pa"><button type="button" class="pfull pri">Full explanation ↓</button>${pi>=0?`<button type="button" class="ppair" data-i="${pi}">${isResp(FLAT[pi])?'Response':'Request'} · ${esc(s.p.pair)}</button>`:''}</div>`;
+  posPop(body.querySelector(`.msg[data-i="${popFor}"]`));
+}
+function placeActorPop(){
+  const id=popActor, a=actor(id), n=FLAT.filter(s=>s.from===id||s.to===id).length, sent=FLAT.filter(s=>s.from===id&&s.to!==id).length;
+  pop.innerHTML=`<div class="ph"><span class="pk">${esc(a[2]||'Participant')}</span><button class="px" type="button" aria-label="Close">×</button></div>
+   <div class="pt">${esc(a[1])}</div>${roleOf(id)?`<p>${esc(roleOf(id))}</p>`:''}
+   <div class="pr">${n} messages involve it · sends ${sent} · receives ${FLAT.filter(s=>s.to===id&&s.from!==id).length}</div>
+   <div class="pa"><button type="button" class="pfocus pri">${focusActor===id?'Stop highlighting':'Highlight its messages'}</button><button type="button" class="pfirst">Go to its first step</button></div>`;
+  posPop(hdr.querySelector(`.act[data-a="${CSS.escape(id)}"]`));
+}
+function actOnMsg(el){const i=+el.dataset.i; if(popFor===i){closePop();return} openPop(i)}
+body.addEventListener('click',e=>{const m=e.target.closest('.msg');if(m)return actOnMsg(m);const st=e.target.closest('.stg');if(st){closePop();go(FLAT.findIndex(s=>s.si===+st.dataset.st))}});
+body.addEventListener('keydown',e=>{const m=e.target.closest('.msg');if(m&&(e.key==='Enter'||e.key===' ')){e.preventDefault();actOnMsg(m)}});
+hdr.addEventListener('click',e=>{const a=e.target.closest('.act');if(!a)return;const id=a.dataset.a;if(popActor===id){closePop();return}popFor=null;popActor=id;placeActorPop()});
+hdr.addEventListener('keydown',e=>{const a=e.target.closest('.act');if(a&&(e.key==='Enter'||e.key===' ')){e.preventDefault();a.dispatchEvent(new MouseEvent('click',{bubbles:true}))}});
+pop.addEventListener('click',async e=>{
+  if(e.target.closest('.px'))return closePop();
+  if(e.target.closest('.pfull')){closePop();$('#card').scrollIntoView({behavior:'smooth',block:'start'});return}
+  const pp=e.target.closest('.ppair'); if(pp){openPop(+pp.dataset.i);return}
+  if(e.target.closest('.pfocus')){focusActor=focusActor===popActor?null:popActor;draw();placeActorPop();return}
+  if(e.target.closest('.pfirst')){const id=popActor;const i=FLAT.findIndex(s=>s.from===id||s.to===id);if(i>=0){popActor=null;openPop(i)}return}
+  const c=e.target.closest('.pcopy'); if(c){const t=FLAT[popFor].p.b[0][1];try{await navigator.clipboard.writeText(t);c.textContent='Copied'}catch(err){c.textContent='Select and copy'}setTimeout(()=>c.textContent='Copy',1500)}
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!pop.hidden)closePop()});
+document.addEventListener('click',e=>{if(pop.hidden)return;const path=e.composedPath();if(!path.some(n=>n===pop||(n.classList&&(n.classList.contains('msg')||n.classList.contains('act')||n.id==='prev'||n.id==='next'))))closePop()});
+sc.addEventListener('scroll',()=>{if(pop.hidden)return;popFor!==null?posPop(body.querySelector(`.msg[data-i="${popFor}"]`)):placeActorPop()},{passive:true});
+$('#laneMode').addEventListener('change',()=>{draw();ensureVisible()});
+$('#marks').addEventListener('change',draw);
+if(innerWidth<700)$('#laneMode').value='stage';
+const ro=new ResizeObserver(()=>draw());ro.observe(sc);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);
+new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+
+/* ---------- #1 Spec check against Nebras api-specs ---------- */
+const SPECIDX=JSON.parse(document.getElementById('specidx').textContent);
+const SPEC_SRC='Checked against Nebras-Open-Finance/api-specs, main @ 431c7fb (17 Nov 2026): standards v2.1 with errata 1 to 3 applied, api-hub v2.1.x and ozone-connect v2.1.x. 216 endpoints.';
+const GH='https://github.com/Nebras-Open-Finance/api-specs/blob/main/dist/';
+const CAT={standards:'TPP-facing standard','api-hub':'API Hub (for LFIs)','ozone-connect':'Ozone Connect (LFI builds)'};
+function normPath(p){p=String(p).trim().split(/[\s?#]/)[0].replace(/^https?:\/\/[^/]+/i,'').replace(/[<{][^>}]*[>}]/g,'{}').replace(/\/+$/,'').toLowerCase();p=p.replace(/^\/open-finance\/[^/]+\/v\d+(?:\.\d+)?/,'');return p||'/'}
+SPECIDX.forEach(o=>{o.np=normPath(o.p);o.seg=o.np.split('/').filter(Boolean)});
+const EXT=[[/\/\.well-known\/openid-configuration$/,'Defined by OpenID Connect Discovery 1.0'],[/\/jwks$/,'A JSON Web Key Set (RFC 7517) published through the Trust Framework'],[/\/participants$/,'The Trust Framework participant directory']];
+const sing=s=>s.replace(/ies$/,'y').replace(/s$/,'');
+function nearScore(a,b){if(a.length!==b.length)return -1;let ex=0;
+  for(let k=0;k<a.length;k++){const x=a[k],y=b[k];if(x===y){ex++;continue}if(x==='{}'||y==='{}'||sing(x)===sing(y))continue;return -1}return ex}
+function sideOf(id){const a=actor(id),g=(a[2]+' '+a[1]).toLowerCase();
+  if(/\btpp\b|third.party/.test(g))return 'tpp';if(/api hub|nebras|\bhub\b/.test(g))return 'hub';if(/\blfi\b|bank|aspsp|insurer/.test(g))return 'lfi';return ''}
+function catHint(s){const a=sideOf(s.from),b=sideOf(s.to);
+  if(b==='hub'&&a==='tpp')return 'standards';if(b==='hub'&&a==='lfi')return 'api-hub';if(a==='hub'&&b==='lfi')return 'ozone-connect';return null}
+function pickTie(list){if(list.length<2)return list;const t=(D.title||'').toLowerCase();
+  const kw=/insurance/.test(t)?'insurance':/bank|account|ais|data sharing/.test(t)?'bank':/payment|pay/.test(t)?'initiation':'';
+  if(kw){const pref=list.filter(o=>o.f.includes(kw));if(pref.length)return pref.concat(list.filter(o=>!pref.includes(o)))}return list}
+function findOp(m,path,s){
+  const np=normPath(path),seg=np.split('/').filter(Boolean),hint=catHint(s),shown=path.split(/[\s?]/)[0];
+  for(const [re,why] of EXT)if(re.test(np))return {st:'ext',why:`${why}. It is not part of api-specs, so it is not checked.`};
+  let pool=SPECIDX;if(hint){const h=SPECIDX.filter(o=>o.c===hint);if(h.some(o=>o.np===np||nearScore(seg,o.seg)>=0))pool=h}
+  const same=pool.filter(o=>o.np===np),exact=pickTie(same.filter(o=>o.m===m));
+  if(exact.length)return {st:'ok',op:exact[0],alts:exact.slice(1),why:`${m} ${shown} matches the spec.`};
+  if(same.length)return {st:'bad',op:same[0],alts:[],why:`The spec defines ${[...new Set(same.map(o=>o.m))].join(' / ')} ${same[0].p}, not ${m}.`};
+  const near=pool.map(o=>({o,sc:o.m===m?nearScore(seg,o.seg):-1})).filter(x=>x.sc>=0).sort((a,b)=>b.sc-a.sc);
+  if(near.length){const best=pickTie(near.filter(x=>x.sc===near[0].sc).map(x=>x.o));
+    return {st:'warn',op:best[0],alts:best.slice(1).concat(near.filter(x=>x.sc<near[0].sc).map(x=>x.o)).slice(0,3),why:`The path differs from the spec. The diagram shows ${m} ${shown}, but the spec defines ${best[0].m} ${best[0].p}. Build to the spec.`}}
+  return {st:'none',why:`No ${m} ${shown} found in the v2.1 specs${hint?` for ${CAT[hint]}`:''}. It may be a draft, a different version, or a non-standard endpoint.`};
+}
+function reqFor(i){const s=FLAT[i];
+  if(s.p&&s.p.pair){const j=FLAT.findIndex(x=>x.n===s.p.pair);if(j>=0&&METH.test(FLAT[j].label))return j}
+  for(let j=i-1;j>=Math.max(0,i-40);j--){const r=FLAT[j];if(r.from===s.to&&r.to===s.from&&METH.test(r.label))return j}
+  return -1}
+let CHECK=[];
+function runChecks(){
+  CHECK=FLAT.map(s=>{if(s.from===s.to)return {st:'skip',why:'Internal step: nothing goes over the wire, so there is nothing to check.'};
+    const mm=s.label.match(METH);if(mm){const sf=sideOf(s.from);if(sf==='hub'&&sideOf(s.to)==='hub')return {st:'skip',kind:'req',why:'A call inside the API Hub. Nebras runs both ends, so it is not a published interface and is not checked.'};const r=findOp(mm[1],mm[2],s);r.kind='req';return r}return null});
+  FLAT.forEach((s,i)=>{if(CHECK[i])return;const cm=s.label.match(/^(\d{3})\b/);
+    if(!cm){CHECK[i]={st:'skip',why:'Not an API call (a UI step, redirect or hand-off), so it is not checked against the specs.'};return}
+    const j=reqFor(i);if(j<0){CHECK[i]={st:'skip',kind:'res',why:'A response with no matching request in the diagram.'};return}
+    const r=CHECK[j],code=cm[1],rn=FLAT[j].n;
+    if(!r||!r.op||r.st==='none'||r.st==='ext'){CHECK[i]={st:'skip',kind:'res',req:j,why:`Response to step ${rn}, which ${r&&r.st==='ext'?'is outside api-specs':'is not matched to a spec endpoint'}.`};return}
+    const c=r.op.codes,succ=c.filter(x=>/^[23]/.test(x));
+    if(c.includes(code))CHECK[i]={st:'ok',kind:'res',req:j,op:r.op,why:`${code} is a defined response for ${r.op.m} ${r.op.p} (step ${rn}).`};
+    else if(/^[23]/.test(code))CHECK[i]={st:'bad',kind:'res',req:j,op:r.op,why:`The spec returns ${succ.join(' / ')} on success for ${r.op.m} ${r.op.p} (step ${rn}), not ${code}.`};
+    else if(c.includes('default'))CHECK[i]={st:'ok',kind:'res',req:j,op:r.op,why:`${code} is covered by the spec's default error response for ${r.op.m} ${r.op.p}.`};
+    else CHECK[i]={st:'warn',kind:'res',req:j,op:r.op,why:`${code} is not listed for ${r.op.m} ${r.op.p}. The spec lists ${c.join(', ')}.`};
+  });
+  const iss=CHECK.filter(r=>r.st==='warn'||r.st==='bad'||r.st==='none').length;
+  const cc=$('#cntCheck');cc.textContent=iss?iss:'✓';cc.classList.toggle('bad',iss>0);cc.title=iss?`${iss} issues`:'No issues';
+}
+const ST={ok:['✓','Matches the spec'],warn:['!','Differs from the spec'],bad:['✕','Conflicts with the spec'],none:['?','Not in the specs'],ext:['–','Outside api-specs'],skip:['','Not checked']};
+const badge=st=>st&&ST[st][0]?`<span class="bdg ${st}" title="${ST[st][1]}" aria-label="${ST[st][1]}">${ST[st][0]}</span>`:'';
+function opFacts(op,alts){if(!op)return '';
+  return `<dl class="facts">
+   <dt>Spec endpoint</dt><dd><code>${esc(op.m)} ${esc(op.p)}</code>${op.s?` · ${esc(op.s)}`:''}</dd>
+   <dt>Defined in</dt><dd><a href="${GH+esc(op.fp)}" target="_blank" rel="noopener"><code>${esc(op.fp)}</code></a> · ${esc(op.v)} · ${esc(CAT[op.c])}</dd>
+   <dt>Responses</dt><dd><code>${esc(op.codes.join(', '))}</code></dd>
+   ${op.rh.length?`<dt>Required headers</dt><dd><code>${esc(op.rh.join(', '))}</code></dd>`:''}
+   ${op.rq.length?`<dt>Required query</dt><dd><code>${esc(op.rq.join(', '))}</code></dd>`:''}
+   ${alts&&alts.length?`<dt>Also similar</dt><dd>${alts.map(a=>`<code>${esc(a.m)} ${esc(a.p)}</code> (${esc(a.f)})`).join('<br>')}</dd>`:''}
+  </dl>`}
+function specHtml(i){const r=CHECK[i];if(!r)return '';
+  const rq=r.req!==undefined&&r.req>=0?`<button type="button" class="pairbtn" data-i="${r.req}">Request · step ${esc(FLAT[r.req].n)} →</button>`:'';
+  return `<section class="spec"><div class="payhead"><h3>Spec check</h3>${r.st!=='skip'?`<span class="sres">${badge(r.st)} ${esc(ST[r.st][1])}</span>`:''}</div>
+   <p class="${r.st==='warn'||r.st==='bad'?'swarn':'smute'}">${esc(r.why)}</p>${r.kind==='req'?opFacts(r.op,r.alts):''}${rq?`<div class="pfoot">${rq}</div>`:''}</section>`}
+
+/* spec check view */
+let chkFilter='issues';
+function renderCheck(){
+  const rows=FLAT.map((s,i)=>({s,i,r:CHECK[i]})).filter(x=>x.r&&x.r.st!=='skip');
+  const n=k=>rows.filter(x=>x.r.st===k).length, iss=n('warn')+n('bad')+n('none');
+  $('#chkTitle').textContent=rows.length?(iss?`${iss} of ${rows.length} API messages need attention`:`All ${rows.length} checked API messages match the spec`):'No API calls found in this diagram';
+  const T=[['issues',iss,'Need attention'],['ok',n('ok'),'Match the spec'],['ext',n('ext'),'Outside api-specs'],['all',rows.length,'All API messages']];
+  $('#tally').innerHTML=T.map(t=>`<button type="button" data-f="${t[0]}" aria-pressed="${chkFilter===t[0]}"><b>${t[1]}</b><span>${t[2]}</span></button>`).join('');
+  const show=rows.filter(x=>chkFilter==='all'||(chkFilter==='issues'?['warn','bad','none'].includes(x.r.st):x.r.st===chkFilter));
+  $('#repTable').innerHTML=`<thead><tr><th>Step</th><th>Message</th><th>From → To</th><th>Result</th><th>Detail</th><th></th></tr></thead><tbody>`+
+   (show.length?show.map(({s,i,r})=>`<tr><td>${esc(s.n)}</td><td><code>${esc(s.label)}</code></td><td>${esc(actor(s.from)[1])} → ${esc(actor(s.to)[1])}</td><td><span class="res">${badge(r.st)} ${esc(ST[r.st][1])}</span></td><td>${esc(r.why)}${r.op&&r.st!=='ok'?`<br><a href="${GH+esc(r.op.fp)}" target="_blank" rel="noopener">${esc(r.op.f)} ${esc(r.op.v)}</a>`:''}</td><td><button type="button" class="lnk" data-i="${i}">Open</button></td></tr>`).join(''):`<tr><td colspan="6" style="font-family:inherit">Nothing in this group.</td></tr>`)+'</tbody>';
+  $('#chkSrc').textContent=SPEC_SRC+' Matching is automatic: the path is compared with placeholders ignored and singular/plural treated as close. Check anything flagged.';
+}
+$('#tally').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(b){chkFilter=b.dataset.f;renderCheck()}});
+$('#repTable').addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(b)openStep(+b.dataset.i)});
+$('#chkCopy').onclick=e=>{const rows=FLAT.map((s,i)=>({s,r:CHECK[i]})).filter(x=>x.r&&x.r.st!=='skip');
+  const md=`# Spec check: ${D.title}\n\n${SPEC_SRC}\n\n| Step | Message | From → To | Result | Detail |\n|---|---|---|---|---|\n`+rows.map(({s,r})=>`| ${s.n} | \`${s.label.replace(/\|/g,'\\|')}\` | ${actor(s.from)[1]} → ${actor(s.to)[1]} | ${ST[r.st][0]} ${ST[r.st][1]} | ${r.why.replace(/\|/g,'\\|')} |`).join('\n');
+  copyText(md,e.currentTarget)};
+
+/* ---------- #2 Build list ---------- */
+const sidesList=()=>{const g=[...new Set(D.actors.map(a=>a[2]).filter(Boolean))];return g.length?g:D.actors.map(a=>a[1])};
+const inSide=(id,G)=>{const a=actor(id);return a[2]===G||(!a[2]&&a[1]===G)};
+let SIDE=null;
+function buildItems(G){const build=new Map(),call=new Map(),logic=[],other=[];
+  const add=(map,key,mm,i,peer)=>{const c=CHECK[i]||{},op=c.op&&c.st!=='none'?c.op:null;if(op)key=op.m+' '+op.p+'|'+op.c;
+    if(!map.has(key))map.set(key,{key,m:op?op.m:mm[1],path:op?op.p:mm[2].split(/\s/)[0],dpaths:new Set(),steps:[],peers:new Set()});const it=map.get(key);it.steps.push(i);it.peers.add(peer);it.dpaths.add(mm[2].split(/\s/)[0])};
+  FLAT.forEach((s,i)=>{const a=inSide(s.from,G),b=inSide(s.to,G),mm=s.label.match(METH);
+    if(!a&&!b)return;
+    if(s.from===s.to||(a&&b)){logic.push(i);return}
+    if(mm){const key=mm[1]+' '+normPath(mm[2]);if(b)add(build,key,mm,i,actor(s.from)[1]);else add(call,key,mm,i,actor(s.to)[1]);return}
+    if(!isResp(s))other.push(i)});
+  return {build:[...build.values()],call:[...call.values()],logic,other}}
+function policies(G,it,role){const sd=sideOf(FLAT[it.steps[0]][role==='build'?'to':'from']),op=(CHECK[it.steps[0]]||{}).op,out=[];
+  if(role==='build'&&sd==='lfi'&&op&&op.c==='ozone-connect'&&!/hello|echo-cert/.test(op.p)){
+    out.push('Response time: 500 ms p95 per endpoint, per calendar day, measured end to end at the API Hub. Calls to your core systems count (API Response Time Policy).');
+    out.push('Availability: 99.5% per calendar month across Ozone Connect, proved over a live period before go-live (Ozone Connect Availability Policy).');
+    if(it.m==='GET')out.push('Data quality: spec-required fields on every response; optional fields whenever the data exists; values current and matching the system of record (Data Quality Policy).');}
+  if(role==='call'&&sd==='tpp'&&op&&op.c==='standards')out.push('Send a fresh UUIDv4 x-fapi-interaction-id on every call and log it; Nebras support needs it, with the ConsentId.');
+  if(role==='call'&&sd==='lfi'&&op&&op.c==='api-hub')out.push('Called over mTLS with the LFI\'s credentials. The Hub is the source of truth for consent state, so do not keep your own copy.');
+  return out}
+const doneKey=()=>`seqx-done-${D.id}-${SIDE}`;
+let DONE=new Set();
+function loadDone(){try{DONE=new Set(JSON.parse(localStorage.getItem(doneKey())||'[]'))}catch(e){DONE=new Set()}}
+function saveDone(){try{localStorage.setItem(doneKey(),JSON.stringify([...DONE]))}catch(e){}}
+function itemHtml(it,role){const id=role+':'+it.key,c=CHECK[it.steps[0]]||{},pol=policies(SIDE,it,role),done=DONE.has(id);
+  return `<div class="item${done?' done':''}"><input type="checkbox" data-id="${esc(id)}" ${done?'checked':''} aria-label="Mark ${esc(it.m+' '+it.path)} done">
+   <div><div class="ttl"><span class="meth">${esc(it.m)}</span><code>${esc(it.path)}</code>${badge(c.st)}<span style="font-weight:400;color:var(--mute);font-size:14px">${role==='build'?'called by':'to'} ${esc([...it.peers].join(', '))}</span></div>
+   ${c.st&&c.st!=='ok'?`<p class="swarn" style="margin:6px 0 0;font-size:14px">${c.op&&c.st==='warn'?`The diagram shows ${[...it.dpaths].map(esc).join(' and ')}. Build it as ${esc(it.m+' '+it.path)}, as the spec defines.`:esc(c.why)}</p>`:''}
+   ${opFacts(c.op,null)}
+   ${pol.length?`<ul class="pol">${pol.map(p=>`<li>${esc(p)}</li>`).join('')}</ul>`:''}
+   <div class="stepl">${it.steps.map(i=>`<button type="button" data-i="${i}">${esc(FLAT[i].n)}</button>`).join('')}</div></div></div>`}
+function renderBuild(){
+  const S=sidesList();if(!S.includes(SIDE))SIDE=S.find(g=>/\blfi\b|bank/i.test(g))||S[0];loadDone();
+  $('#sides').innerHTML=S.map(g=>`<button type="button" data-s="${esc(g)}" aria-pressed="${g===SIDE}">${esc(g)}</button>`).join('');
+  const B=buildItems(SIDE),total=B.build.length+B.call.length,done=[...B.build.map(x=>'build:'+x.key),...B.call.map(x=>'call:'+x.key)].filter(k=>DONE.has(k)).length;
+  $('#cntBuild').textContent=total?`${done}/${total}`:'';
+  $('#prog').innerHTML=total?`${done} of ${total} endpoints done for ${esc(SIDE)}<i><b style="width:${Math.round(done/total*100)}%"></b></i>`:'';
+  const sec=(t,p,body)=>`<section class="bsec"><h3>${t}</h3><p>${p}</p>${body}</section>`;
+  const stepLine=i=>{const s=FLAT[i];return `<li><button type="button" class="lnk" data-i="${i}" style="min-height:30px;padding:0 8px;font:500 12px JetBrains Mono,monospace">${esc(s.n)}</button> ${esc(s.label)} <span style="color:var(--mute)">· ${esc(s.from===s.to?actor(s.from)[1]:actor(s.from)[1]+' → '+actor(s.to)[1])}</span></li>`};
+  $('#bOut').innerHTML=
+   sec(`Endpoints ${esc(SIDE)} implements (${B.build.length})`,'Other parties call these, so this side has to build and run them.',B.build.length?B.build.map(it=>itemHtml(it,'build')).join(''):'<p class="smute">None in this diagram.</p>')+
+   sec(`Endpoints ${esc(SIDE)} calls (${B.call.length})`,'Outgoing integrations: this side needs a client, credentials and error handling for each.',B.call.length?B.call.map(it=>itemHtml(it,'call')).join(''):'<p class="smute">None in this diagram.</p>')+
+   sec(`Logic ${esc(SIDE)} owns (${B.logic.length})`,'Internal steps and hand-offs between this side\'s own components.',B.logic.length?`<ul class="plain">${B.logic.map(stepLine).join('')}</ul>`:'<p class="smute">None.</p>')+
+   (B.other.length?sec(`Other interactions (${B.other.length})`,'Redirects and UI hand-offs with other parties.',`<ul class="plain">${B.other.map(stepLine).join('')}</ul>`):'');
+  $('#bSrc').textContent=SPEC_SRC+' Policy targets come from the Nebras community standards (API Response Time, Ozone Connect Availability and Data Quality policies). Ticks are saved in this browser only.';
+}
+$('#sides').addEventListener('click',e=>{const b=e.target.closest('[data-s]');if(b){SIDE=b.dataset.s;renderBuild()}});
+$('#bOut').addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(b)openStep(+b.dataset.i)});
+$('#bOut').addEventListener('change',e=>{const c=e.target.closest('input[data-id]');if(!c)return;c.checked?DONE.add(c.dataset.id):DONE.delete(c.dataset.id);saveDone();renderBuild()});
+function buildRows(){const B=buildItems(SIDE),rows=[];
+  [['build',B.build],['call',B.call]].forEach(([role,list])=>list.forEach(it=>{const c=CHECK[it.steps[0]]||{},op=c.op,pol=policies(SIDE,it,role);
+    rows.push({role,it,c,op,pol,sum:`[${SIDE}] ${role==='build'?'Implement':'Integrate'} ${it.m} ${it.path}`,
+      desc:[`Diagram: ${D.title}, steps ${it.steps.map(i=>FLAT[i].n).join(', ')}.`,`${role==='build'?'Called by':'Calls'}: ${[...it.peers].join(', ')}.`,
+        op?`Spec: ${op.m} ${op.p} in ${op.fp} (${op.v}). Responses: ${op.codes.join(', ')}.${op.rh.length?' Required headers: '+op.rh.join(', ')+'.':''}${op.rq.length?' Required query: '+op.rq.join(', ')+'.':''}`:'Spec: not found in api-specs v2.1.',
+        c.st&&c.st!=='ok'?`Spec check: ${c.why}`:'',...pol.map(p=>'Policy: '+p)].filter(Boolean).join('\n')})}));return rows}
+$('#bMd').onclick=e=>{const rows=buildRows();
+  const md=`# Build list: ${SIDE} · ${D.title}\n\n`+['build','call'].map(role=>`## ${role==='build'?'Implement':'Integrate with'}\n\n`+rows.filter(r=>r.role===role).map(r=>`- [${DONE.has(r.role+':'+r.it.key)?'x':' '}] **${r.it.m} ${r.it.path}**\n`+r.desc.split('\n').map(l=>`  - ${l}`).join('\n')).join('\n')).join('\n\n')+`\n\n_${SPEC_SRC}_`;
+  copyText(md,e.currentTarget)};
+let DL=null;
+$('#bCsv').onclick=async e=>{const q=v=>'"'+String(v).replace(/"/g,'""')+'"';const btn=e.currentTarget;
+  const csv='Summary,Issue Type,Description,Labels\n'+buildRows().map(r=>[q(r.sum),q('Story'),q(r.desc),q('open-finance '+(r.op?r.op.c:'unmatched'))].join(',')).join('\n');
+  const name=`build-list-${SIDE.toLowerCase().replace(/[^a-z0-9]+/g,'-')}.csv`;
+  if(DL){try{await DL.save({filename:name,data:csv});btn.textContent='Saved';setTimeout(()=>btn.textContent='Jira CSV',1600);return}catch(err){}}
+  try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);btn.textContent='Downloaded';setTimeout(()=>btn.textContent='Jira CSV',1600)}
+  catch(err){copyText(csv,btn,'CSV copied')}};
+async function copyText(t,btn,ok='Copied'){const old=btn.textContent;try{await navigator.clipboard.writeText(t);btn.textContent=ok}catch(e){btn.textContent='Copy blocked'}setTimeout(()=>btn.textContent=old,1600)}
+
+/* ---------- views ---------- */
+const VIEWS={'steps':['#vSteps'],'spec-check':['#vCheck'],'build-list':['#vBuild']};
+function showView(v){if(!VIEWS[v])v='steps';
+  $('#vSteps').hidden=v!=='steps';$('#vCheck').hidden=v!=='spec-check';$('#vBuild').hidden=v!=='build-list';
+  document.querySelectorAll('.views a').forEach(a=>a.setAttribute('aria-current',a.dataset.v===v?'page':'false'));
+  if(v==='spec-check')renderCheck();if(v==='build-list')renderBuild();if(v==='steps')requestAnimationFrame(()=>{draw();ensureVisible()})}
+function openStep(i){if(location.hash!=='#steps')history.replaceState(null,'','#steps');showView('steps');popFor=null;go(i);requestAnimationFrame(()=>{ensureVisible();$('#fig').scrollIntoView({block:'start',behavior:'smooth'})})}
+addEventListener('hashchange',()=>showView(location.hash.slice(1)));
+
+/* ---------- library picker ---------- */
+function fillPick(sel=0){$('#pick').innerHTML=LIB.map((d,i)=>`<option value="${i}">${esc(d.title)}${i===0?' (example)':''}</option>`).join('');$('#pick').value=sel}
+$('#pick').addEventListener('change',e=>load(+e.target.value));
+fillPick(); load(0); showView(location.hash.slice(1));
+
+/* ---------- Claude: analyse + ask ---------- */
+(async()=>{try{DL=window.claude&&await window.claude.use('downloads')}catch(e){DL=null}})();
+/* AI: inside claude.ai use the built-in sample; on your own site use the /api/claude function if it is switched on */
+const toDataURL=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(f)});
+async function proxySample(input,opts={}){
+  const images=opts.images?await Promise.all(opts.images.map(toDataURL)):[];
+  const res=await fetch('api/claude',{method:'POST',headers:{'content-type':'application/json'},signal:opts.signal,body:JSON.stringify({input,images,modelTier:opts.modelTier||'default'})});
+  if(!res.ok){let m='';try{m=(await res.json()).error||''}catch(e){}
+    throw {code:res.status===429?'rate_limited':res.status===401||res.status===403?'not_granted':'error',message:m||('The AI service answered '+res.status+'.')}}
+  const rd=res.body.getReader(),dec=new TextDecoder();let buf='',text='',stop='';
+  for(;;){const {done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
+    let k;while((k=buf.indexOf('\n'))>=0){const line=buf.slice(0,k).trim();buf=buf.slice(k+1);
+      if(!line.startsWith('data:'))continue;let ev;try{ev=JSON.parse(line.slice(5))}catch(e){continue}
+      if(ev.type==='content_block_delta'&&ev.delta&&ev.delta.type==='text_delta'){text+=ev.delta.text;opts.onText&&opts.onText({text,delta:ev.delta.text})}
+      else if(ev.type==='message_delta'&&ev.delta)stop=ev.delta.stop_reason||stop;
+      else if(ev.type==='error')throw {code:'error',message:(ev.error&&ev.error.message)||'The AI service failed.'}}}
+  return {text,truncated:stop==='max_tokens'};
+}
+proxySample.limits=async()=>({images:true});
+let AI_WHERE='';
+(async()=>{try{SAMPLE=window.claude&&await window.claude.use('sample')}catch(e){SAMPLE=null}
+  if(SAMPLE)AI_WHERE='claude';
+  else{try{const r=await fetch('api/health',{cache:'no-store'});if(r.ok&&(await r.json()).ai){SAMPLE=proxySample;AI_WHERE='proxy'}}catch(e){}}
+  if(!SAMPLE){$('#newBtn').title='Adding diagrams needs the AI function switched on for this site';}
+  renderCard();})();
+
+const dlg=$('#dlg');
+$('#newBtn').onclick=()=>{if(!SAMPLE){alertBox('Reading new diagrams needs Claude. On this site the AI function is switched off; the site owner can switch it on by adding an Anthropic API key in Cloudflare. Everything else works without it.');return}
+  $('#aiNote').textContent=AI_WHERE==='proxy'?' The image is sent to the Anthropic API through this site to be read.':'';
+  setStatus('');IMG=null;$('#preview').innerHTML='';$('#src').value='';dlg.showModal()};
+$('#cancel').onclick=()=>{ctl&&ctl.abort();dlg.close()};
+function alertBox(msg){$('#card').insertAdjacentHTML('afterbegin',`<div class="tip" style="margin:0 0 16px"><b>Not available here</b>${esc(msg)}</div>`)}
+const drop=$('#drop');
+drop.onclick=()=>$('#file').click(); drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('#file').click()}};
+$('#file').onchange=e=>takeImg(e.target.files[0]);
+['dragover','dragenter'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('over')}));
+drop.addEventListener('drop',e=>takeImg(e.dataTransfer.files[0]));
+dlg.addEventListener('paste',e=>{const f=[...(e.clipboardData?.files||[])].find(f=>f.type.startsWith('image/'));if(f){e.preventDefault();takeImg(f)}});
+function takeImg(f){if(!f||!f.type.startsWith('image/'))return setStatus('Please choose a PNG, JPG, WebP or GIF image.',1);
+  if(f.size>15e6)return setStatus('That image is over 15 MB. Try a smaller export.',1);
+  IMG=f;const u=URL.createObjectURL(f);$('#preview').innerHTML=`<img alt="Diagram preview" src="${u}">`;setStatus(`Ready: ${f.name||'pasted image'} (${(f.size/1024|0)} KB)`)}
+function setStatus(t,err){const s=$('#status');s.textContent=t;s.classList.toggle('err',!!err)}
+
+const PROMPT=ctx=>`You are an expert solution architect and teacher. You are given a UML sequence diagram${ctx?` (context: ${ctx})`:''}.
+Break it down into EVERY message/action in order, exactly as drawn. Keep the diagram's own step numbers if it has them; otherwise number 1,2,3…
+Group steps into the diagram's stages/sections if present (otherwise make 3–8 logical stages).
+For each step, explain it in detail for someone learning the flow: what happens, why it is needed / what would break without it, and an optional practical tip or pitfall.
+Mark opt/alt/loop/par fragments in "block" like "opt: <condition>" or "alt: <condition>".
+Return ONLY valid JSON, no prose, no code fences, in this shape:
+{"title":"…","actors":[["ID","Display name","Group or ''"]],"stages":[{"name":"1. …","sum":"1-2 sentence summary of the stage","steps":[["stepNo","fromID","toID","message label exactly as drawn","block or ''","what happens (2-3 sentences)","why it matters (1-2 sentences, or '')","tip/pitfall or ''","payload"]]}]}
+"payload" (the 9th element): for every step that is an HTTP call, API message or response, give a concise illustrative example as a single string: for a request, the method + path, the key headers, then a blank line and a JSON body (if any); for a response, the status line and a JSON body. Use realistic field names from the relevant standard (OAuth 2.0, OIDC, FAPI, or the domain's API standard if you know it) and <placeholders> for values. Keep it under 25 lines. Use "" for internal steps or messages with no payload. Never invent certainty: if field names are a guess, keep them generic.
+Actor IDs must be short (e.g. U, APP, SRV) and every from/to must use an actor ID. For self-calls from==to. Order actors left to right as drawn.`;
+
+let ctl=null;
+$('#go').onclick=async()=>{
+  const src=$('#src').value.trim(), ctx=$('#ctx').value.trim();
+  if(!IMG&&!src)return setStatus('Add an image or paste diagram source first.',1);
+  ctl=new AbortController(); $('#go').disabled=true; $('#bar').hidden=false; const bar=$('#bar i'); bar.style.width='4%';
+  setStatus('Claude is reading the diagram…');
+  const input=PROMPT(ctx)+(src?`\n\nDiagram source:\n${src}`:'\n\nThe diagram is the attached image.');
+  const opts={signal:ctl.signal,modelTier:'complex',cache:false,onText:({text})=>{const n=text.length;setStatus(n<20?'Thinking…':`Writing the step-by-step breakdown… ${(n/1000).toFixed(1)}k characters`);bar.style.width=Math.min(95,4+n/350)+'%'}};
+  try{
+    if(IMG){const lim=await SAMPLE.limits?.().catch(()=>null);if(lim&&!lim.images)throw{message:'Image reading is not enabled for this page. Paste diagram source instead.'};opts.images=[IMG]}
+    const r=await SAMPLE(input,opts);
+    const d=parse(r.text); if(!d)throw{message:r.truncated?'The diagram is too large for one pass. Crop it into two halves (for example stages 1–4 and 5–8) and add each one.':'Claude\'s answer could not be read. Please try again.'};
+    d.id='d'+Date.now(); d.source=`Added ${new Date().toLocaleDateString()}${IMG?' from '+(IMG.name||'a pasted image'):' from pasted source'}. Explained by Claude: check details against the original.`;
+    LIB.push(d); saveLib(); fillPick(LIB.length-1); load(LIB.length-1);
+    bar.style.width='100%'; dlg.close();
+  }catch(e){ if(e?.name==='AbortError')return;
+    const c=e?.code; setStatus(c==='not_granted'?'Permission to ask Claude was not given.':c==='rate_limited'?'Too many requests just now. Wait a minute and try again.':(e?.message||'Something went wrong.'),1);
+  }finally{$('#go').disabled=false;setTimeout(()=>{$('#bar').hidden=true},600)}
+};
+function parse(t){
+  t=String(t||'').replace(/^[\s\S]*?(\{)/,'$1').replace(/```[\s\S]*$/,'');
+  const end=t.lastIndexOf('}'); if(end<0)return null; t=t.slice(0,end+1);
+  try{const d=JSON.parse(t);
+    if(!Array.isArray(d.actors)||!Array.isArray(d.stages))return null;
+    d.actors=d.actors.map(a=>Array.isArray(a)?a.map(String):[String(a.id),String(a.name||a.id),String(a.group||'')]);
+    const ids=new Set(d.actors.map(a=>a[0]));
+    d.stages=d.stages.filter(s=>Array.isArray(s.steps)&&s.steps.length).map(s=>({name:String(s.name||'Stage'),sum:String(s.sum||''),steps:s.steps.map(x=>{const pay=x[8];x=x.slice(0,8).map(v=>String(v??''));if(pay)x[8]=pay;[1,2].forEach(k=>{if(!ids.has(x[k])){d.actors.push([x[k],x[k],'']);ids.add(x[k])}});return x})}));
+    d.title=String(d.title||'Untitled diagram'); return d.stages.length?d:null;
+  }catch(e){return null}
+}
+
+/* ask about this step */
+let askCtl=null;
+document.addEventListener('submit',async e=>{
+  if(e.target.id!=='askForm')return; e.preventDefault();
+  const q=$('#askQ').value.trim(); if(!q||!SAMPLE)return;
+  const s=FLAT[cur], st=D.stages[s.si], ans=$('#ans');
+  askCtl&&askCtl.abort(); askCtl=new AbortController(); ans.textContent='Thinking…';
+  const near=FLAT.slice(Math.max(0,cur-4),cur+5).map(x=>`${x.n}: ${actor(x.from)[1]} -> ${actor(x.to)[1]}: ${x.label}${x.block?' ['+x.block+']':''}`).join('\n');
+  const input=`You are explaining one step of the sequence diagram "${D.title}".
+Stage: ${st.name}. ${st.sum}
+Nearby steps:\n${near}
+Current step ${s.n}: ${actor(s.from)[1]} -> ${actor(s.to)[1]}: ${s.label} ${s.block?'['+s.block+']':''}
+Existing explanation: ${s.e} ${s.w}
+Question: ${q}
+Answer clearly in plain text (no markdown headings), under 180 words, concrete and accurate. If unsure about a spec detail, say so.`;
+  try{await SAMPLE(input,{signal:askCtl.signal,cache:false,onText:({text})=>{ans.textContent=text}})}
+  catch(err){if(err?.name!=='AbortError')ans.textContent=err?.code==='rate_limited'?'Too many questions just now. Try again in a minute.':'Could not get an answer. Please try again.'}
+});
+}
+</script>
+</body>
+</html>
